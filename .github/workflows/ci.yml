@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      # Throwaway CI-only credentials for the service container.
+      QM_OWNER_PASSWORD: ci_owner
+      APP_RW_PASSWORD: ci_app
+      ANALYST_RO_PASSWORD: ci_analyst
+      DATABASE_URL_OWNER: postgresql+psycopg://qm_owner:ci_owner@localhost:5432/querymind
+      DATABASE_URL_APP: postgresql+psycopg://app_rw:ci_app@localhost:5432/querymind
+      DATABASE_URL_ANALYST: postgresql+psycopg://analyst_ro:ci_analyst@localhost:5432/querymind
+      JWT_SECRET: ci-only-jwt-secret
+      UPLOAD_DIR: /tmp/uploads
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Create roles and database (same script as Docker)
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: bash db-init/01-init.sh
+
+      - name: Migrate
+        run: alembic upgrade head
+
+      - name: Ruff
+        run: ruff check .
+
+      - name: Pytest
+        run: pytest -q
