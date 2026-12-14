@@ -1,0 +1,57 @@
+"""Application settings, read from environment variables (and .env when run locally)."""
+
+from functools import lru_cache
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    # ".env" when run from the repo root, "../.env" when run from backend/ in a local .venv.
+    # Inside Docker, Compose passes the variables directly.
+    model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore")
+
+    # The app uses only these two. Never the owner or the postgres superuser.
+    database_url_app: str
+    database_url_analyst: str
+    # Used by Alembic only.
+    database_url_owner: str | None = None
+
+    # --- auth ---
+    jwt_secret: SecretStr
+    jwt_expiry_hours: int = 8
+    demo_email: str = ""
+    demo_password: SecretStr = SecretStr("")
+
+    # --- uploads (spec 6.2) ---
+    upload_dir: str = "/data/uploads"
+    upload_max_files: int = 6
+    upload_max_file_bytes: int = 50 * 1024 * 1024
+    upload_max_total_bytes: int = 200 * 1024 * 1024
+
+    # --- ingestion job runner (spec 6.3) ---
+    runner_enabled: bool = True
+    runner_poll_seconds: float = 3.0
+    runner_heartbeat_seconds: float = 15.0
+    runner_stale_after_seconds: int = 120
+
+    # --- validation and reconciliation thresholds (spec 6.4) ---
+    max_cast_failure_rate: float = 0.01
+    reconciliation_tolerance: float = 0.05
+    reconciliation_max_mismatch_order_rate: float = 0.01
+    reconciliation_max_mismatch_amount_rate: float = 0.005
+    complete_month_min_ratio: float = 0.30
+
+    # --- sqlguard (spec 9.3) ---
+    sql_statement_timeout_ms: int = 5000
+    sql_max_rows: int = 1000
+
+    # --- LLM (Day 7) ---
+    llm_provider: str = ""
+    llm_model: str = ""
+    llm_api_key: SecretStr = SecretStr("")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
