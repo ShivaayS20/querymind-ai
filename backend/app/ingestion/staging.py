@@ -41,6 +41,15 @@ def _copy_file(conn: Connection, dataset_id: int, lf, path: Path, kind: str) -> 
     return count
 
 
+def analyze_tables(conn: Connection) -> None:
+    """Refresh planner statistics on staging and core (see migration 0005).
+
+    Without them the planner assumes 1-row tables and picks nested loops that are
+    quadratic on real data. Rows inserted earlier in the same transaction are counted.
+    """
+    conn.execute(text("SELECT meta.analyze_ingestion_tables()"))
+
+
 def load_staging(dataset_id: int) -> dict[str, int]:
     """Delete the dataset's staging rows, then COPY each file in. Returns rows read per file."""
     upload_dir = Path(get_settings().upload_dir)
@@ -67,4 +76,5 @@ def load_staging(dataset_id: int) -> dict[str, int]:
                 text("UPDATE meta.dataset_files SET rows_read = :n WHERE file_id = :id"),
                 {"n": counts[f.logical_table], "id": f.file_id},
             )
+        analyze_tables(conn)
     return counts

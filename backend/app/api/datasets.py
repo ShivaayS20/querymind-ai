@@ -94,6 +94,57 @@ def get_dataset(dataset: AnyOwnedDataset) -> dict[str, Any]:
         }
 
 
+@router.get("/{dataset_id}/quality")
+def get_quality(dataset: AnyOwnedDataset) -> dict[str, Any]:
+    """The quality issues grouped by check, plus the reconciliation summary."""
+    with app_engine().connect() as conn:
+        rows = (
+            conn.execute(
+                text(
+                    "SELECT q.check_name, q.severity, q.column_name, q.affected_rows, q.amount, "
+                    "q.action_taken, q.details, f.logical_table "
+                    "FROM meta.data_quality_issues q "
+                    "LEFT JOIN meta.dataset_files f ON f.file_id = q.file_id "
+                    "WHERE q.dataset_id = :ds ORDER BY q.issue_id"
+                ),
+                {"ds": dataset["dataset_id"]},
+            )
+            .mappings()
+            .all()
+        )
+    checks: dict[str, list[dict[str, Any]]] = {}
+    classes: list[dict[str, Any]] = []
+    dataset_level: dict[str, Any] | None = None
+    for row in rows:
+        if row["check_name"] == "reconciliation":
+            classes.append(
+                {
+                    "class": row["details"]["class"],
+                    "severity": row["severity"],
+                    "orders": row["affected_rows"],
+                    "abs_diff_amount": row["amount"],
+                    "sum_diff": row["details"]["sum_diff"],
+                    "valid_orders": row["details"]["valid_orders"],
+                }
+            )
+        elif row["check_name"] == "reconciliation_dataset":
+            dataset_level = {"severity": row["severity"], **row["details"]}
+        else:
+            checks.setdefault(row["check_name"], []).append(
+                {k: v for k, v in row.items() if k != "check_name"}
+            )
+    return {
+        "dataset_id": dataset["dataset_id"],
+        "status": dataset["status"],
+        "checks": [{"check_name": name, "issues": issues} for name, issues in checks.items()],
+        "reconciliation": {
+            "classes": classes,
+            "warning": bool(dataset_level and dataset_level.get("warning")),
+            "dataset": dataset_level,
+        },
+    }
+
+
 @router.post("/{dataset_id}/retry", status_code=202)
 def retry_dataset(dataset: AnyOwnedDataset) -> dict[str, Any]:
     dataset_id = dataset["dataset_id"]

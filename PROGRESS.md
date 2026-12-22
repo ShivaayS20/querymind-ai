@@ -7,7 +7,7 @@ This file is updated at the end of every day. Status values: Not started · In p
 | 1 | Foundation: repo, Docker, schema, roles, RLS | Done | 58 / 0 | See "Day 1" below |
 | 2 | Analytics views, auth, dataset API, isolation tests | Done | 93 / 0 | See "Day 2" below |
 | 3 | Upload validation, staging load, job runner | Done | 121 / 0 | See "Day 3" below |
-| 4 | Cleaning rules, core load, reconciliation, Olist load | Not started | | |
+| 4 | Cleaning rules, core load, reconciliation, Olist load | Done | 177 / 0 | Olist loaded 2026-12-14; see "Day 4" below |
 | 5 | sqlguard + metric registry + metrics/dashboard API | Not started | | |
 | 6 | Root-cause analysis engine | Not started | | |
 | 7 | LLM layer, question understanding, LangGraph, audit | Not started | | |
@@ -62,6 +62,38 @@ This file is updated at the end of every day. Status values: Not started · In p
 - **Retry and delete:** a manual retry resets `attempt` to 0. `DELETE` is refused with 409 while a job is running, and also removes the stored upload folder.
 - **Dev helper:** `backend/scratch_upload.py` uploads a folder of files to the running API and prints the job's progress.
 
+## Day 4 — Validation rules, core load, reconciliation (2026-12-13)
+
+**Checklist**
+- [x] **The Olist dataset is `ready`** (2026-12-14, dataset 2, `olist-full`). The 6 Kaggle CSVs were uploaded through `POST /api/datasets` and the job succeeded at `load_core` on attempt 3. Attempts 1 and 2 were lost to the planner-statistics bug below and to a code reload. The successful attempt ran from 17:02:44 to 17:03:02 UTC (17.6 s).
+- [x] The quality report and reconciliation summary are returned (`GET /api/datasets/{id}/quality`, covered by `test_load_core.py::test_quality_endpoint`).
+- [x] **Real counts recorded** (see "Measured results"):
+  - Every file loaded with 0 rows rejected: customers 99,441 · orders 99,441 · order items 112,650 · payments 103,886 · products 32,951 · category translation 71.
+  - `core`, after the dedupe by `customer_unique_id`: customers 96,096 · orders 99,441 (98,207 valid) · order items 112,650 · payments 103,886 · products 32,951 · refunds 0.
+  - Coverage 2016-09-04 → 2018-10-17. 22 complete months: 2016-10, 2016-12, and every month from 2017-01 to 2018-08. Capabilities: refunds, discounts and tax all `unknown`.
+  - Quality issues:
+    - warning: `missing_category` 610 (defaulted to `unknown`), `order_without_items` 8 (valid orders, kept);
+    - info: `order_without_items` 767 (cancelled/unavailable), `untranslated_category` 13, `delivered_without_delivered_at` 8.
+  - Reconciliation: matched 98,400 · overpaid_installments 235 · mismatch 25 · invalid_payment 5 · no_payments 1 · no_items 775 (767 invalid + 8 valid). Dataset warning **false**: mismatch rates are 0.025% of valid orders and 0.0013% of the amount.
+- [x] All tests pass: `pytest -q` → **174 passed, 0 failed**, and **177 passed, 0 failed** with the planner-statistics fix and its 3 tests. Ruff clean.
+  - `test_validate_rules.py` (22): one fixture per §6.4 rule. Covers exact duplicate → dropped; key conflict → quarantined; required cast failure → quarantined below the threshold, and the job fails above 1%; missing required value; optional cast failure → defaulted; invalid status; negative item and payment amounts; 3 orphan kinds; delivered without `delivered_at` → kept/info; missing category → `unknown`/warning; untranslated → kept/info; unknown state → NULL/warning; orders without items (info if cancelled, warning if valid); zero valid orders → job fails; idempotency.
+  - `test_load_core.py` (9): counts and status. Customer dedupe, where the most recent order's state wins (U1 → RJ). Olist `customer_id` → `customer_unique_id` with `source_customer_ref` kept. Item mapping (qty 1, discount and tax NULL). Category translated / untranslated / missing. A crash before commit leaves `core` empty and the dataset not ready. A rerun gives identical counts. A superseded attempt is rolled back.
+  - `test_reconciliation.py` (15): every class. 0.05 → matched, 0.06 → mismatch. Overpaid with credit-card installments → `overpaid_installments`; without installments → mismatch. No payments, invalid payment (unknown type / amount 0), no items (cancelled info / valid warning). Dataset-level thresholds at and above 1% / 0.5%.
+  - `tests/unit/test_completeness.py` (7): a sparse final month is partial; a month past `coverage_end` is partial; the first 3 months are compared with months 4–6; a zero-order gap month.
+  - `test_runner.py`: a job now runs end to end to `ready` / `succeeded`.
+- Manual check on the live stack: retrying the Day 3 fixture dataset (id 1) ran it to `ready`, `job succeeded / load_core / attempt 1`. Coverage 2018-01-10 → 2018-02-12, complete months `[2018-01-01]`, capabilities all `unknown`, reconciliation `matched: 3`, no warning.
+
+**Notes and deviations**
+- **Payment orphans:** besides the 3 orphan rules in §6.4, payments whose order is missing are quarantined (`orphan_payment_order`). `core.payments` has an FK to orders, so they cannot be loaded.
+- **Unknown state:** a customer state that is not one of the 27 in `geo_regions` is set to NULL (`unknown_state`, warning, defaulted), because `core.customers.state` has an FK to `geo_regions`.
+- **Cast-failure rate:** measured per staging table (rows with any required-column failure ÷ rows excluding exact duplicates). Above 1% raises `DeterministicIngestionError`. Optional columns (approved, carrier, delivered and estimated dates) are set to NULL instead (`cast_failure_optional`, info).
+- **Duplicates first:** exact duplicates are dropped before key conflicts are checked, so a repeated identical row is not a conflict.
+- **Reconciliation storage:** one `reconciliation` issue row per class (`affected_rows` = orders, `amount` = Σ|diff|, `details.sum_diff`), with `no_items` split by validity. Plus one `reconciliation_dataset` row holding the warning flag and rates. The rates use valid orders only.
+- **First 3 months:** each is compared with the median of months 4–6, which is how I read the §6.4 rule.
+- **Customer row counts:** `rows_loaded` / `rows_rejected` per file count staging rows. For customers, `rows_loaded` counts staging rows before the dedupe by `customer_unique_id`.
+- **Job ownership:** `load_core` marks the job `succeeded` inside its own transaction, and rolls back if the job is no longer running under the same attempt.
+- **Planner statistics (found on the real Olist load, 2026-12-14):** right after `COPY`, the staging tables had no statistics. PostgreSQL estimated 1 row and chose a nested loop for the `key_conflicts` check. That one UPDATE on 99,441 customers ran for over 3 minutes without finishing; the same query with statistics is a hash join. Fix: migration `0005_analyze_function` adds `meta.analyze_ingestion_tables()`, a `SECURITY DEFINER` function owned by `qm_owner`. It takes no arguments and runs `ANALYZE` on the fixed list of 6 staging and 6 core tables. EXECUTE is granted only to `app_rw`. Ingestion calls it at the end of `load_staging` and after the core inserts in `load_core` (same transaction, so the new rows are counted). After the fix, the staging load took 13 s and validation 4 s. Tested in `test_analyze_function.py` (3 tests: `app_rw` may call it; `analyst_ro` may not; no PUBLIC grant).
+
 ## Deviations from spec
 
 - **Role defaults and the `set_config` privilege are set in `backend/db-init/01-init.sh`, not in the Alembic migration** (Day 1 lists them under migrations). `ALTER ROLE … SET` needs CREATEROLE, and changing `set_config`'s ACL needs the function owner (the superuser). `qm_owner` is deliberately neither. Spec §5.1 allows `postgres` for one-time setup. The `set_config` revoke is applied to `template1` before the app database is created, so every database created later (including test databases) inherits it.
@@ -77,15 +109,14 @@ This file is updated at the end of every day. Status values: Not started · In p
 
 ## Open items
 
-- The CI workflow has not run on GitHub yet (no remote). Run it after the first push.
 - The local `.env` was generated locally with random passwords. Keep it, or replace the values **before** wiping `pgdata`, because roles are only created on the first start of an empty volume.
 
 ## Measured results (fill only from real runs)
 
 | Measure | Value | Source (command / run id) |
 | --- | --- | --- |
-| Olist rows loaded per table | | |
-| Reconciliation summary | | |
+| Olist rows loaded per table | customers 99,441 · orders 99,441 · order items 112,650 · payments 103,886 · products 32,951 · category translation 71; 0 rejected. `core` customers 96,096 after dedupe | dataset 2, job attempt 3, 2026-12-14 (`meta.dataset_files`, `core` counts) |
+| Reconciliation summary | matched 98,400 · overpaid_installments 235 · mismatch 25 · invalid_payment 5 · no_payments 1 · no_items 775; warning false (0.025% of orders, 0.0013% of amount) | dataset 2, `GET /api/datasets/2/quality` / `meta.data_quality_issues` |
 | SQL execution success | | |
 | Metric/RCA answer correctness | | |
 | Ad-hoc answer correctness | | |

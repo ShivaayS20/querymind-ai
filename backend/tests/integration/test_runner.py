@@ -269,3 +269,15 @@ def test_staging_tables_match_the_profile(owner_conn) -> None:
             {"t": lf.staging_table},
         ).scalars()
         assert list(columns)[2 : 2 + len(lf.columns)] == list(lf.columns), lf.staging_table
+
+
+def test_runner_takes_a_job_end_to_end_to_ready(make_job, engines) -> None:
+    dataset_id, job_id = make_job()
+    assert runner.run_once() is True
+    row = job_row(engines, job_id)
+    assert (row.status, row.stage, row.attempt, row.dataset_status) == (
+        "succeeded",
+        "load_core",
+        1,
+        "ready",
+    )
