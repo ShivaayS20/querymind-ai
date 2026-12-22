@@ -1,12 +1,18 @@
-"""Dataset routes: list, detail and delete (ownership enforced on every route)."""
+"""Dataset routes: upload, list, detail, retry and delete (ownership enforced everywhere)."""
 
-from typing import Any
+import shutil
+from pathlib import Path
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, File, Form, Response, UploadFile
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.api.deps import AnyOwnedDataset, CurrentUser
+from app.api.errors import ApiError
+from app.config import get_settings
 from app.db import app_engine
+from app.ingestion.upload import handle_upload
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 
@@ -15,13 +21,55 @@ def _public(dataset: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in dataset.items() if k != "owner_user_id"}
 
 
+def _latest_job(conn, dataset_id: int) -> dict[str, Any] | None:
+    row = (
+        conn.execute(
+            text(
+                "SELECT job_id, status, stage, attempt, max_attempts, error_message, "
+                "heartbeat_at, created_at, started_at, finished_at "
+                "FROM meta.ingestion_jobs WHERE dataset_id = :ds "
+                "ORDER BY job_id DESC LIMIT 1"
+            ),
+            {"ds": dataset_id},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    return dict(row) if row else None
+
+
+def _upload_dir_of(conn, dataset_id: int) -> Path | None:
+    path = conn.execute(
+        text("SELECT storage_path FROM meta.dataset_files WHERE dataset_id = :ds LIMIT 1"),
+        {"ds": dataset_id},
+    ).scalar_one_or_none()
+    if path is None:
+        return None
+    return Path(get_settings().upload_dir) / Path(path).parts[0]
+
+
+@router.post("", status_code=202)
+async def upload_dataset(
+    user: CurrentUser,
+    files: Annotated[list[UploadFile], File()],
+    name: Annotated[str, Form()],
+    profile: Annotated[str, Form()] = "olist_v1",
+) -> JSONResponse:
+    dataset_id, job_id = await handle_upload(user.user_id, name, profile, files)
+    return JSONResponse(status_code=202, content={"dataset_id": dataset_id, "job_id": job_id})
+
+
 @router.get("")
 def list_datasets(user: CurrentUser) -> list[dict[str, Any]]:
     with app_engine().connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT dataset_id, name, source_profile, status, created_at, ready_at "
-                "FROM meta.datasets WHERE owner_user_id = :uid ORDER BY dataset_id"
+                "SELECT d.dataset_id, d.name, d.source_profile, d.status, d.created_at, "
+                "d.ready_at, j.status AS job_status, j.stage AS job_stage "
+                "FROM meta.datasets d "
+                "LEFT JOIN LATERAL (SELECT status, stage FROM meta.ingestion_jobs "
+                "  WHERE dataset_id = d.dataset_id ORDER BY job_id DESC LIMIT 1) j ON true "
+                "WHERE d.owner_user_id = :uid ORDER BY d.dataset_id"
             ),
             {"uid": user.user_id},
         ).mappings()
@@ -39,15 +87,62 @@ def get_dataset(dataset: AnyOwnedDataset) -> dict[str, Any]:
             ),
             {"id": dataset["dataset_id"]},
         ).mappings()
-        return {**_public(dataset), "files": [dict(f) for f in files]}
+        return {
+            **_public(dataset),
+            "job": _latest_job(conn, dataset["dataset_id"]),
+            "files": [dict(f) for f in files],
+        }
+
+
+@router.post("/{dataset_id}/retry", status_code=202)
+def retry_dataset(dataset: AnyOwnedDataset) -> dict[str, Any]:
+    dataset_id = dataset["dataset_id"]
+    with app_engine().begin() as conn:
+        job = _latest_job(conn, dataset_id)
+        if job is None or job["status"] != "failed":
+            raise ApiError(
+                409,
+                "only a failed ingestion job can be retried",
+                {"job_status": job["status"] if job else None},
+            )
+        upload_dir = Path(get_settings().upload_dir)
+        paths = conn.execute(
+            text("SELECT storage_path FROM meta.dataset_files WHERE dataset_id = :ds"),
+            {"ds": dataset_id},
+        ).scalars()
+        missing = [p for p in paths if not (upload_dir / p).is_file()]
+        if missing:
+            raise ApiError(
+                409, "the stored files are missing; upload the dataset again", {"missing": missing}
+            )
+        conn.execute(
+            text(
+                "UPDATE meta.ingestion_jobs SET status = 'queued', attempt = 0, stage = NULL, "
+                "error_message = NULL, started_at = NULL, finished_at = NULL, "
+                "heartbeat_at = NULL, updated_at = now() WHERE job_id = :id"
+            ),
+            {"id": job["job_id"]},
+        )
+        conn.execute(
+            text(
+                "UPDATE meta.datasets SET status = 'uploaded', error_message = NULL "
+                "WHERE dataset_id = :ds"
+            ),
+            {"ds": dataset_id},
+        )
+    return {"dataset_id": dataset_id, "job_id": job["job_id"], "status": "queued"}
 
 
 @router.delete("/{dataset_id}", status_code=204)
 def delete_dataset(dataset: AnyOwnedDataset) -> Response:
-    # ON DELETE CASCADE removes files, jobs, issues, audit rows and every core row.
+    dataset_id = dataset["dataset_id"]
     with app_engine().begin() as conn:
-        conn.execute(
-            text("DELETE FROM meta.datasets WHERE dataset_id = :id"),
-            {"id": dataset["dataset_id"]},
-        )
+        job = _latest_job(conn, dataset_id)
+        if job is not None and job["status"] == "running":
+            raise ApiError(409, "the dataset is being ingested; try again when the job ends")
+        upload_dir = _upload_dir_of(conn, dataset_id)
+        # ON DELETE CASCADE removes files, jobs, issues, staging, audit rows and core rows.
+        conn.execute(text("DELETE FROM meta.datasets WHERE dataset_id = :id"), {"id": dataset_id})
+    if upload_dir is not None:
+        shutil.rmtree(upload_dir, ignore_errors=True)
     return Response(status_code=204)

@@ -4,15 +4,18 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api import auth, datasets
-from app.api.errors import install_error_handlers
+from app.api.errors import error_response, install_error_handlers
+from app.config import get_settings
 from app.db import analyst_engine, app_engine
+from app.ingestion import runner as runner_module
+from app.ingestion.runner import JobRunner
 
 logger = logging.getLogger(__name__)
 
@@ -20,13 +23,32 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     auth.seed_demo_user()
+    runner = JobRunner()
+    if get_settings().runner_enabled:
+        runner_module.recover_stale_jobs()
+        runner.start()
     yield
+    await runner.stop()
 
 
 app = FastAPI(title="QueryMind AI", version="0.1.0", lifespan=lifespan)
 install_error_handlers(app)
 app.include_router(auth.router)
 app.include_router(datasets.router)
+
+# Multipart framing overhead allowed on top of the file-size limit.
+_MULTIPART_SLACK = 1024 * 1024
+
+
+@app.middleware("http")
+async def reject_oversized_uploads(request: Request, call_next):
+    """Refuse an upload whose declared size is over the limit before reading the body."""
+    if request.method == "POST" and request.url.path == "/api/datasets":
+        declared = request.headers.get("content-length")
+        limit = get_settings().upload_max_total_bytes + _MULTIPART_SLACK
+        if declared and declared.isdigit() and int(declared) > limit:
+            return error_response(413, "upload too large", {"max_total_bytes": limit})
+    return await call_next(request)
 
 
 def _check_engine(name: str, engine: Engine) -> str:
