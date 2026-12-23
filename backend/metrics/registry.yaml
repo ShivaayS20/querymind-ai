@@ -362,3 +362,96 @@ metrics:
       LEFT JOIN later AS l ON l.cohort = s.cohort AND l.n BETWEEN 1 AND 6
       GROUP BY s.cohort, l.n, s.cohort_size
       ORDER BY 1, 2
+
+# ---------------------------------------------------------------------------------------------
+# Root-cause analysis templates (spec 8). Validated through sqlguard at startup like metrics.
+# Parameters: :cur_start/:cur_end (current period), :base_start/:base_end (baseline), and
+# :parent (a drill-down segment value). `{group}` and `{filter}` are replaced only by fixed
+# expressions from app/rca/templates.py; `{filter}` is either empty or "AND <expr> = :parent".
+# Revenue is the resolved measure (net when available, otherwise item), as in `revenue`.
+rca_templates:
+  totals: |
+    SELECT
+      SUM(revenue) FILTER (WHERE order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)) AS r1,
+      COUNT(DISTINCT order_id) FILTER (WHERE order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)) AS n1,
+      SUM(revenue) FILTER (WHERE order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE)) AS r0,
+      COUNT(DISTINCT order_id) FILTER (WHERE order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE)) AS n0
+    FROM analytics.order_facts
+    WHERE is_valid
+      AND (order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)
+           OR order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE))
+
+  # Order grain: region, state, customer type.
+  segments: |
+    SELECT {group} AS segment,
+      SUM(revenue) FILTER (WHERE order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)) AS r1,
+      COUNT(DISTINCT order_id) FILTER (WHERE order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)) AS n1,
+      SUM(revenue) FILTER (WHERE order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE)) AS r0,
+      COUNT(DISTINCT order_id) FILTER (WHERE order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE)) AS n0
+    FROM analytics.order_facts
+    WHERE is_valid
+      AND (order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)
+           OR order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE))
+    GROUP BY 1
+
+  # Line grain: category, and every drill-down. With net revenue, an order's refunds are
+  # allocated to its lines in proportion to line item revenue, so segments sum to the total.
+  # n = orders with at least one line in the segment.
+  segments_line: |
+    WITH o AS (
+      SELECT order_id, item_revenue AS o_item, refunds AS o_refunds, net_revenue AS o_net
+      FROM analytics.order_facts
+      WHERE is_valid
+        AND (order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)
+             OR order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE))
+    ),
+    l AS (
+      SELECT f.order_id, f.order_date, f.category, f.region, f.state, f.is_first_order,
+             CASE WHEN o.o_net IS NULL THEN f.line_item_revenue
+                  ELSE f.line_item_revenue - f.line_discount
+                       - COALESCE(o.o_refunds * f.line_item_revenue / NULLIF(o.o_item, 0), 0)
+             END AS rev
+      FROM analytics.order_line_facts AS f
+      JOIN o ON o.order_id = f.order_id
+      WHERE f.is_valid
+    )
+    SELECT {group} AS segment,
+      SUM(l.rev) FILTER (WHERE l.order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)) AS r1,
+      COUNT(DISTINCT l.order_id) FILTER (WHERE l.order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)) AS n1,
+      SUM(l.rev) FILTER (WHERE l.order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE)) AS r0,
+      COUNT(DISTINCT l.order_id) FILTER (WHERE l.order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE)) AS n0
+    FROM l
+    WHERE TRUE {filter}
+    GROUP BY 1
+
+  # All orders placed (valid or not) and the cancelled/unavailable ones.
+  cancellations: |
+    SELECT
+      COUNT(*) FILTER (WHERE order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)) AS orders1,
+      COUNT(*) FILTER (WHERE NOT is_valid AND order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)) AS cancelled1,
+      COALESCE(SUM(item_revenue) FILTER (WHERE NOT is_valid AND order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)), 0) AS cancelled_value1,
+      COUNT(*) FILTER (WHERE order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE)) AS orders0,
+      COUNT(*) FILTER (WHERE NOT is_valid AND order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE)) AS cancelled0,
+      COALESCE(SUM(item_revenue) FILTER (WHERE NOT is_valid AND order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE)), 0) AS cancelled_value0
+    FROM analytics.order_facts
+    WHERE order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)
+       OR order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE)
+
+  # Only run when refunds = present. Refunds count in the original order's period.
+  refunds: |
+    SELECT
+      COALESCE(SUM(refunds) FILTER (WHERE order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)), 0) AS refunds1,
+      COALESCE(SUM(item_revenue) FILTER (WHERE order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)), 0) AS item1,
+      COALESCE(SUM(refunds) FILTER (WHERE order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE)), 0) AS refunds0,
+      COALESCE(SUM(item_revenue) FILTER (WHERE order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE)), 0) AS item0
+    FROM analytics.order_facts
+    WHERE is_valid
+      AND (order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)
+           OR order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE))
+
+  # Monthly revenue for the history window (:cur_start = first month, :cur_end = last day).
+  monthly: |
+    SELECT order_month AS month, SUM(revenue) AS revenue
+    FROM analytics.order_facts
+    WHERE is_valid AND order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)
+    GROUP BY 1 ORDER BY 1

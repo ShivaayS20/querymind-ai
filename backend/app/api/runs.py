@@ -8,10 +8,11 @@ from app.api.errors import ApiError
 from app.audit import store
 from app.audit.store import AuditContext
 from app.metrics.engine import MetricError
+from app.rca.engine import RcaError
 
 
 def json_numbers(value: Any) -> Any:
-    """Exact Decimals from the engine become JSON numbers at the API boundary."""
+    """Exact Decimals from the engines become JSON numbers at the API boundary."""
     if isinstance(value, Decimal):
         return float(value)
     if isinstance(value, dict):
@@ -28,7 +29,7 @@ def audited_run(
     ctx = store.start_run(user_id, dataset_id, route="api", question=label)
     try:
         result = fn(ctx)
-    except MetricError as exc:
+    except (MetricError, RcaError) as exc:
         store.finish_run(ctx, "failed", str(exc))
         raise ApiError(exc.status, str(exc)) from exc
     except Exception as exc:

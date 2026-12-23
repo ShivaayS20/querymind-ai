@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     sql_statement_timeout_ms: int = 5000
     sql_max_rows: int = 1000
 
+    # --- root-cause analysis (spec 8) ---
+    rca_top_segments: int = 10
+    rca_drill_min_share: float = 0.40  # |share| of the top contributor
+    rca_drill_min_change_ratio: float = 0.05  # |ΔR_s| as a share of R0
+    rca_residual_tolerance: float = 0.01
+
     # --- LLM (Day 7) ---
     llm_provider: str = ""
     llm_model: str = ""

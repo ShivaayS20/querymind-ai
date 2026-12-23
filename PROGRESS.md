@@ -9,7 +9,7 @@ This file is updated at the end of every day. Status values: Not started · In p
 | 3 | Upload validation, staging load, job runner | Done | 121 / 0 | See "Day 3" below |
 | 4 | Cleaning rules, core load, reconciliation, Olist load | Done | 177 / 0 | Olist loaded 2026-12-14; see "Day 4" below |
 | 5 | sqlguard + metric registry + metrics/dashboard API | Done | 309 / 0 | See "Day 5" below |
-| 6 | Root-cause analysis engine | Not started | | |
+| 6 | Root-cause analysis engine | Done | 372 / 0 | See "Day 6" below |
 | 7 | LLM layer, question understanding, LangGraph, audit | Not started | | |
 | 8 | Ad-hoc Text-to-SQL, evidence, verifier, /ask | Not started | | |
 | 9 | Forecasting, anomalies, benchmark and evaluation | Not started | | |
@@ -131,6 +131,45 @@ This file is updated at the end of every day. Status values: Not started · In p
 - **Audit:** each metrics or dashboard request creates one minimal `audit_runs` row (`route = 'api'`, finished as succeeded or failed), and every query is written to `audit_queries` with `origin = 'template'`. Audit writes use `app_rw` in their own transactions.
 - **JSON numbers:** the engine works in exact `Decimal`. The API returns JSON numbers; counts stay integers.
 
+## Day 6 — Root-cause analysis engine (2026-12-14)
+
+**Checklist**
+- [x] Every RCA test passes: `pytest -q` → **372 passed, 0 failed** (63 new). `ruff check .` and `ruff format --check .` clean.
+  - `tests/unit/test_bridge.py` (10): the hand case (volume 210 + AOV 110 = ΔR 320); opposite signs (+95 / −105 = −10); zero change; repeating decimals with residual ≤ 0.01; an empty baseline; a residual above the tolerance raises; default baselines (previous month, previous 2 months, previous 7 days).
+  - `tests/unit/test_contributions.py` (8): segments sum to ΔR, with shares and each segment's own order and AOV change; a share of 200% with offsetting segments; "Other" beyond the top 10; a sum mismatch raises; a NULL segment becomes `unknown`; offsets are separated from contributors; "Other" is never a factor; ΔR = 0 gives no shares and no factors.
+  - `tests/unit/test_drilldown.py` (8): exactly at the thresholds (40% share, 5% of R₀) → drill; just below either threshold → no drill; negative share; share above 100%; only the top contributor counts; the unknown segment is skipped; the child dimension map.
+  - `tests/unit/test_history.py` (5): a known 13-month series gives rank 1 decline and median |change| 10; an increase ranks #2; incomplete months are skipped; not available when the month or the month before is incomplete.
+  - `tests/unit/test_evidence.py` (14): display formats (`R$ 1.23M`, `R$ 1,234.50`, `-R$ 261,678.35`, `12.3%`, `1,234`, `#1`, `not available`) and the builder.
+  - `tests/integration/test_rca_api.py` (18), on the synthetic fixture: schema; dataset A, Feb vs Jan 2018 (R₀ 180, R₁ 185.50, volume 0, AOV +5.50); per-dimension segment values and sums; ranking and offsets; a one-level drill (garden → region: SE +80, NE +60), with exactly 7 audited queries; cancellations; refunds `not_available` on A; refund impact on B (rates 50/300 → 30/150); `partial_period` for March; same period; days-based baseline; 422s, 404 for another user, 401 without a token.
+- [x] **Every number in the response has an evidence item**, checked by walking the whole response in `test_every_number_has_an_evidence_item`: every int/float has an `evidence_ids` entry whose evidence value is equal.
+- [x] **Real Olist RCA runs complete, with the residuals recorded** (dataset 2, 2026-12-14; both `status ok`, revenue = item revenue with its caveat, refunds `not_available`):
+
+  | Run | R₀ → R₁ | ΔR | Volume / AOV effect | Residual | Segment sums | Top contributor → drill-down | History |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Last complete month: 2018-08 vs 2018-07 (run `74b6d2f9…`) | 878,044.27 → 848,860.10 (orders 6,233 → 6,421) | −29,184.17 (−3.3%) | +25,668.66 / −54,852.83 (opposite signs) | 2.0e-23 | = ΔR for category (59 grouped into Other), region, customer type | region NE −56,356.07 (share 193.1%) → category; drill segments sum to −56,356.07 | #4 largest decline of 12; median abs change 80,365.49 |
+  | Real decline: 2017-12 vs 2017-11 (run `fceaf4b4…`) | 1,003,862.14 → 742,183.79 (orders 7,423 → 5,620) | −261,678.35 (−26.1%) | −240,969.05 / −20,709.30 | 6.0e-22 | = ΔR for category (57 in Other), region, customer type | customer type `new` −261,003.54 (share 99.7%) → category; drill segments sum to −261,003.54 | Largest decline of 12; median abs change 98,022.93 |
+
+  - 2018-08: 6 offsetting segments, largest region SE +53,771.90. Cancellation rate 0.94% → 1.40%.
+  - 2017-12: 1 offset (category stationery +9,031.91). Cancellation rate 1.60% → 0.93%.
+  - Latency: 7.1 s and 9.0 s (7–8 queries each; see Open items).
+
+**Notes and deviations**
+- **Templates:** the RCA SQL lives in `metrics/registry.yaml` under `rca_templates`:
+  - `totals`, `segments` (order grain), `segments_line` (line grain, for category and every drill-down), `cancellations`, `refunds` and `monthly`;
+  - each query covers both periods with `FILTER`, so there is one query per dimension;
+  - `app/rca/templates.py` renders `{group}` and `{filter}` from fixed lookups, binds the drill segment as `:parent`, and validates all 12 SQL variants through sqlguard at startup (the app fails to start if one is invalid).
+- **Net revenue by category** uses the same proportional allocation of order refunds to lines as Day 5, so category segments sum to ΔR.
+- **Default baseline:** when the current period is whole calendar months, the same number of months immediately before; otherwise the same number of days immediately before. If the baseline is not complete, the result carries the `partial_period` caveat. A baseline that overlaps the current period (but is not identical) is refused with 422. An identical baseline returns a clear "no change" result.
+- **Drill-down from `state`:** spec §8 names category, region and customer type. A `state` top contributor drills into category, like region.
+- **History:** computed only when the current period is one calendar month. Following the Day 6 plan ("13 complete months ending at the current period"), it takes the 13 calendar months ending at the current month and uses the month-over-month changes between consecutive complete months: up to 12 changes, including the current one. The rank (1 = largest decline, or largest increase) and the median absolute change are over those changes.
+- **Ranking** uses the top-10 segments of each dimension; "Other" is never a factor. Segments with ΔR_s = 0 are neither contributors nor offsets.
+- **Evidence:** `app/agent/evidence.py`.
+  - IDs run E1, E2 … per result. Each number's item ID is stored next to it in an `evidence_ids` map.
+  - Refund impact on Olist-like data is a `not_available` item with `value: null`.
+  - Currency shows as `R$ 1.23M` from one million up, otherwise `R$ 1,234.56`; percentages have 1 decimal place.
+- **Safety check:** if an RCA query ever hits sqlguard's 1,000-row cap, the engine raises (500) instead of returning segments that do not sum.
+- **Shared API helpers:** `app/api/runs.py` holds the audited-run and JSON-number helpers used by the metrics, dashboard and RCA routes. RCA calls are audit runs with `route = 'api'`.
+
 ## Deviations from spec
 
 - **Role defaults and the `set_config` privilege are set in `backend/db-init/01-init.sh`, not in the Alembic migration** (Day 1 lists them under migrations). `ALTER ROLE … SET` needs CREATEROLE, and changing `set_config`'s ACL needs the function owner (the superuser). `qm_owner` is deliberately neither. Spec §5.1 allows `postgres` for one-time setup. The `set_config` revoke is applied to `template1` before the app database is created, so every database created later (including test databases) inherits it.
@@ -147,7 +186,23 @@ This file is updated at the end of every day. Status values: Not started · In p
 
 ## Open items
 
-- **Metric query latency on full Olist:** the dashboard takes 8.9 s (9 queries of 0.5–2.0 s each), because the views aggregate the whole dataset in every query.
+- **Metric query latency on full Olist, partly fixed (2026-12-15).** Migration `0006_first_order_index` adds a partial index, `core.orders (dataset_id, customer_id, ordered_at, order_id) WHERE is_valid`. It lets the views' first-order lookup (`DISTINCT ON`) read the index in order instead of sorting every valid order by text keys (the database collation is `en_US.utf8`). The views are unchanged. Measured on dataset 2 through the API, median of 3 runs:
+
+  | Call | Before | After |
+  | --- | --- | --- |
+  | RCA 2018-08 | 8.20 s | 4.66 s |
+  | RCA 2017-12 | 9.23 s | 5.98 s |
+  | Dashboard 2017 | 8.62 s | 5.64 s |
+  | Revenue by month 2018 | 1.07 s | 0.74 s |
+
+  The RCA results are identical before and after (bridge, orders and top contributor checked). 372 tests pass.
+
+  Tried and rejected:
+  - Per-order `LATERAL` item totals with a `NOT EXISTS` first-order test: two months 0.63 → 0.31 s, but a full-range scan 1.2 → 3.0 s.
+  - Grouping orders with items so the date filter reaches `order_items`: the full-range scan also went to about 3 s.
+  - Raising `work_mem`, or turning `jit` off: no gain.
+
+  Remaining cost: the views still aggregate items and find first orders over the whole dataset in every query, about 0.4–0.8 s each. The spec target is p95 ≤ 30 s for root-cause questions (§ evaluation), so this is acceptable for now. A bigger gain would need per-order totals stored at load time, which is a schema change to discuss first.
 - The local `.env` was generated locally with random passwords. Keep it, or replace the values **before** wiping `pgdata`, because roles are only created on the first start of an empty volume.
 
 ## Measured results (fill only from real runs)
