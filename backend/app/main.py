@@ -10,7 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.api import auth, datasets, metrics, rca
+from app.agent.schemas import intent_model
+from app.api import ask, auth, datasets, metrics, rca
 from app.api.errors import error_response, install_error_handlers
 from app.config import get_settings
 from app.db import analyst_engine, app_engine
@@ -27,6 +28,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # An invalid metric or RCA template (one failing sqlguard) stops startup here.
     sync_registry(get_registry())
     get_rca_templates()
+    intent_model()  # the Intent schema's metric enum, built from the registry
     auth.seed_demo_user()
     runner = JobRunner()
     if get_settings().runner_enabled:
@@ -42,6 +44,7 @@ app.include_router(auth.router)
 app.include_router(datasets.router)
 app.include_router(metrics.router)
 app.include_router(rca.router)
+app.include_router(ask.router)
 
 # Multipart framing overhead allowed on top of the file-size limit.
 _MULTIPART_SLACK = 1024 * 1024

@@ -10,7 +10,7 @@ This file is updated at the end of every day. Status values: Not started · In p
 | 4 | Cleaning rules, core load, reconciliation, Olist load | Done | 177 / 0 | Olist loaded 2026-12-14; see "Day 4" below |
 | 5 | sqlguard + metric registry + metrics/dashboard API | Done | 309 / 0 | See "Day 5" below |
 | 6 | Root-cause analysis engine | Done | 372 / 0 | See "Day 6" below |
-| 7 | LLM layer, question understanding, LangGraph, audit | Not started | | |
+| 7 | LLM layer, question understanding, LangGraph, audit | Done | 409 / 0 | See "Day 7" below |
 | 8 | Ad-hoc Text-to-SQL, evidence, verifier, /ask | Not started | | |
 | 9 | Forecasting, anomalies, benchmark and evaluation | Not started | | |
 | 10 | React frontend, demo checklist, README, Definition of Done | Not started | | |
@@ -170,6 +170,59 @@ This file is updated at the end of every day. Status values: Not started · In p
 - **Safety check:** if an RCA query ever hits sqlguard's 1,000-row cap, the engine raises (500) instead of returning segments that do not sum.
 - **Shared API helpers:** `app/api/runs.py` holds the audited-run and JSON-number helpers used by the metrics, dashboard and RCA routes. RCA calls are audit runs with `route = 'api'`.
 
+## Day 7 — LLM layer, question understanding, LangGraph, audit (2026-12-15)
+
+**Checklist**
+- [x] Agent tests pass with FakeLLM: `pytest -q` → **409 passed, 0 failed** (37 in `tests/agent/`), ruff check and format clean (2026-12-24).
+  - `test_periods.py` 8 · `test_classifier.py` 6 · `test_routes.py` 9 · `test_state_and_audit.py` 6 · `test_llm_provider.py` 8
+- [x] A real-LLM RCA question through `/ask` (2026-12-24, Olist dataset, `gemini-3.1-flash-lite`): "Why did revenue decrease last month?" succeeded in 6.6 s with 9 audited steps, all `ok`, 7 linked queries and 329 evidence items. The figures match the RCA engine's.
+- [x] The same RCA question run through the full agent on the real Olist dataset, with FakeLLM scripted to the intent (`rca`, revenue, last month), 2026-12-15:
+  - run succeeded in 5.9 s, with 9 steps, all `ok`;
+  - 7 queries, all linked to the `decompose` step;
+  - 329 evidence items, and the template answer cites them;
+  - the numbers match the Day 6 RCA: 2018-08 R$ 848,860.10 vs 2018-07 R$ 878,044.27, change −R$ 29,184.17 (−3.3%); top contributor NE −R$ 56,356.07, drilled into category; #4 largest decline of 12.
+- [x] `PROGRESS.md` updated.
+
+**What was built**
+- **`app/llm/`**
+  - `base.py`: `generate_structured(messages, schema) → (obj, usage)`. Pydantic validation, one retry with the validation errors fed back, then `LLMOutputError`. `$ref`s are inlined in the JSON schema, and every field is listed as required (null stays allowed), because Gemini otherwise skipped `periods`.
+  - `gemini.py`: the real provider, Gemini's REST API with `responseJsonSchema`. 30 s timeout for all tries together: busy replies (429, 503) are retried twice and slow calls are cut off and tried again. The key goes in a header, never in the URL or the logs.
+  - `fake.py`: `FakeLLM`, scripted outputs per schema; it can return invalid output or raise.
+  - `get_llm()`: picks the provider from `LLM_PROVIDER`.
+- **`app/agent/schemas.py`**
+  - `Intent`, whose `metric_keys` enum is built from the registry at startup.
+  - `PeriodSpec`: `latest`, `relative` (unit and offset) or `explicit`.
+  - `AgentState`, with `run_id`, `user_id` and `dataset_id` read-only.
+- **`app/agent/prompts/classifier.py`**: the catalogue with availability, the dimensions, coverage, complete months, capabilities, the previous intent and 6 examples. The question is JSON-encoded inside `<question>` tags, with `<` and `>` escaped so it cannot close the tag.
+- **`app/agent/periods.py`**: the last-complete-month rule; partial periods get a warning and the nearest complete period.
+- **`app/agent/filters.py`**: filter values are checked against distinct values from a template query run through sqlguard. An unknown value gives a clarification that lists the known values.
+- **Nodes and graph:** `app/agent/nodes/`, `app/agent/graph.py` (LangGraph `StateGraph`).
+- **`app/audit/steps.py`**: `audited_node`, one `audit_steps` row per node. It writes even when the node raises, and enforces the 12-step limit, the 60 s deadline and the read-only keys.
+  - A `current_step` context variable links each `audit_queries` row to its step.
+  - Runs now store route, intent, model, tokens, the answer (with intent, periods and evidence) and the verification.
+- **`app/agent/runner.py`** and **`POST /api/datasets/{id}/ask`** → `{run_id, status, route, answer, evidence, queries}`. Follow-ups pass `conversation_id`; the previous successful intent is sent to the classifier.
+
+**Notes and deviations**
+- **LLM provider: Google Gemini.** Google AI Studio gives free keys. It is called over HTTP with `httpx`, so no SDK was added. On the free tier, Google may use the prompts (the question and aggregate figures, never customer IDs) to improve its products.
+- **`write_answer`, `verify_answer` and `template_answer` are the Day 7 placeholders.**
+  - The answer is a deterministic template built from evidence `display` strings, so every number shown comes from an evidence item.
+  - The check covers citations only. The verification JSON says so.
+  - Day 8 replaces both.
+- **RCA route:** `build_plan → decompose`, without a separate `run_templates` step. The Day 6 RCA engine runs its own registry templates, so a separate step would have nothing to run.
+- **Filters**
+  - A metric lookup takes one filter and applies it by computing the metric broken down by that dimension and taking the matching segment. No new SQL is needed.
+  - A filter on an RCA question gets a clarification, because the RCA engine works on the whole dataset and breaks the change down by dimension itself.
+  - A filter the metric does not support gives a caveat ("the value shown is for all data").
+- **Periods**
+  - "Last month" is the last complete month (offset −1). Offset 0, the current month, is usually partial, so it gets a warning and falls back to offset −1.
+  - "Last quarter" or "last year" means the latest calendar quarter or year that ends by the last complete month.
+  - An explicit period with incomplete months is replaced by its latest run of consecutive complete months, or else by the nearest complete month, with a warning.
+- **Step rows** are inserted when the node starts (queries need the `step_id`), as `failed` with "step did not finish", then updated. A crash never leaves a step marked `ok`.
+- **The 60 s run timeout is checked before each node.** It is not preemptive; an LLM call is bounded by its own 30 s timeout and a query by the 5 s statement timeout.
+- **An LLM retry is recorded on the step as `attempt = 2`,** not as a separate `retry` row.
+- **`/ask` creates the LLM provider only after the request is validated,** so a bad body gets 422 even when no LLM is configured.
+- **Forecast and anomaly questions** answer that they are not available yet (Day 9 adds them). Ad-hoc questions answer "not supported yet" (Day 8 adds them).
+
 ## Deviations from spec
 
 - **Role defaults and the `set_config` privilege are set in `backend/db-init/01-init.sh`, not in the Alembic migration** (Day 1 lists them under migrations). `ALTER ROLE … SET` needs CREATEROLE, and changing `set_config`'s ACL needs the function owner (the superuser). `qm_owner` is deliberately neither. Spec §5.1 allows `postgres` for one-time setup. The `set_config` revoke is applied to `template1` before the app database is created, so every database created later (including test databases) inherits it.
@@ -179,6 +232,7 @@ This file is updated at the end of every day. Status values: Not started · In p
 
 ## New dependencies (with reason)
 
+- Day 7: `langgraph` — the agent workflow (in the fixed stack). `httpx` moved from dev to runtime dependencies: the Gemini provider calls its REST API with it, so no LLM SDK is added.
 - Day 5: `sqlglot` — the SQL parser sqlguard uses (in the fixed stack). `pyyaml` — reads `metrics/registry.yaml` and `eval/sql_attacks.yaml`.
 - Day 3: `python-multipart` — FastAPI needs it for multipart uploads. `openpyxl` — XLSX uploads (in the fixed stack).
 - Day 2: `pyjwt` — JWT signing and verification (named in the Day 2 plan). Password hashing uses stdlib `hashlib.scrypt`.
