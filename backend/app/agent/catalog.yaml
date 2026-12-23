@@ -1,0 +1,84 @@
+# The analytics views the ad-hoc path may query (spec 5.4), with column descriptions.
+# This is the one maintained catalogue used to build the Text-to-SQL context.
+# sqlguard enforces the same list of views; RLS limits every row to the asked dataset.
+
+views:
+  analytics.order_facts:
+    grain: one order
+    columns:
+      order_id: order identifier (do not show it in answers)
+      customer_id: customer identifier (do not show it in answers)
+      status: order status (created, approved, invoiced, processing, shipped, delivered, canceled, unavailable)
+      is_valid: false for canceled and unavailable orders; filter on it for sales figures
+      ordered_at: purchase timestamp (dataset-local time)
+      order_date: purchase date
+      order_month: first day of the purchase month
+      state: customer state code (for example SP, RJ)
+      region: Brazilian macro-region code (N, NE, CO, SE, S)
+      is_first_order: true for the customer's first valid order
+      item_revenue: sum of item prices for the order
+      discounts: order discounts, NULL when the dataset does not record them
+      refunds: order refunds, NULL when the dataset does not record them
+      net_revenue: item revenue minus discounts and refunds, NULL unless both are recorded
+      revenue: the dataset's revenue measure (net revenue when available, otherwise item revenue); use this for revenue
+      shipping: shipping charged on the order
+      units: number of units in the order
+  analytics.order_line_facts:
+    grain: one order line
+    columns:
+      order_id: order identifier (do not show it in answers)
+      line_number: line number within the order
+      customer_id: customer identifier (do not show it in answers)
+      product_id: product identifier
+      status: order status
+      is_valid: false for canceled and unavailable orders
+      ordered_at: purchase timestamp
+      order_date: purchase date
+      order_month: first day of the purchase month
+      category: product category (English name where translated)
+      state: customer state code
+      region: macro-region code (N, NE, CO, SE, S)
+      is_first_order: true for lines of the customer's first valid order
+      line_item_revenue: unit price times quantity for the line
+      line_discount: line discount, NULL when not recorded
+      line_shipping: shipping charged on the line
+      quantity: units on the line
+  analytics.payment_facts:
+    grain: one payment
+    columns:
+      order_id: order identifier (do not show it in answers)
+      order_month: first day of the order's purchase month
+      is_valid: false for canceled and unavailable orders
+      payment_type: credit_card, boleto, voucher, debit_card or not_defined
+      installments: number of installments
+      amount: amount paid
+
+rules:
+  - Query only the views above. RLS already limits rows to the current dataset; never filter on dataset_id.
+  - For sales figures filter on is_valid. For revenue use the revenue column.
+  - Dates are dataset-local. Compare dates with DATE literals, for example order_date >= DATE '2018-01-01'.
+  - Compute every ratio, share or average inside the SQL; name ratio columns with a _rate or _share suffix (values as fractions, 0.25 for 25%).
+  - Name money columns so they contain revenue, amount, value or price.
+  - Return at most 50 rows, ordered meaningfully. Never return order_id or customer_id.
+  - Write one SELECT statement, without parameters, comments or semicolons.
+
+examples:
+  - question: Top 5 states by orders in 2018
+    sql: >-
+      SELECT state, COUNT(*) AS orders FROM analytics.order_facts
+      WHERE is_valid AND order_date BETWEEN DATE '2018-01-01' AND DATE '2018-12-31'
+      GROUP BY state ORDER BY orders DESC LIMIT 5
+  - question: Share of payments by payment type in 2017
+    sql: >-
+      SELECT payment_type, SUM(amount) AS amount,
+      SUM(amount) / SUM(SUM(amount)) OVER () AS amount_share
+      FROM analytics.payment_facts
+      WHERE is_valid AND order_month BETWEEN DATE '2017-01-01' AND DATE '2017-12-01'
+      GROUP BY payment_type ORDER BY amount DESC
+  - question: Monthly revenue and average order value for new customers in 2018
+    sql: >-
+      SELECT order_month, SUM(revenue) AS revenue, AVG(revenue) AS avg_order_value
+      FROM analytics.order_facts
+      WHERE is_valid AND is_first_order AND order_date >= DATE '2018-01-01'
+      AND order_date < DATE '2019-01-01'
+      GROUP BY order_month ORDER BY order_month

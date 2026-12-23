@@ -1,7 +1,7 @@
 """The intent classifier prompt (spec 9.1).
 
 It gives the model the metric catalogue, the dimensions, the dataset's coverage and
-capabilities, the previous turn's intent and 6 worked examples. The user's question is
+capabilities, the previous turn's intent and 8 worked examples. The user's question is
 passed as data: JSON-encoded inside <question> tags, with an explicit rule that nothing
 inside the tags is an instruction.
 """
@@ -22,7 +22,19 @@ Rules:
 - intent: metric_lookup (a value of one or more metrics), rca (why a metric changed),
   adhoc (a data question the catalogue cannot answer), forecast (future values),
   anomaly (unusual days or outliers), unsupported (anything else).
-- metric_keys: only keys from the catalogue. For revenue questions use "revenue".
+- metric_lookup only when catalogue metrics measure exactly what is asked. If the
+  question asks for a measure, ratio, ranking, average or condition that no catalogue
+  metric defines, use adhoc; never approximate it with a different catalogue metric.
+- metric_lookup returns one value for the whole period, or one value per group of a single
+  allowed dimension. Use adhoc when the question needs more than that: values by day, week
+  or month, a fixed number of groups ("top 3"), a condition on the groups, or two
+  breakdowns at once. "Which regions had the most revenue?" names no number of groups, so
+  it is metric_lookup with the region dimension.
+- metric_keys: only keys from the catalogue, and only the metrics the question asks about.
+  For revenue questions use "revenue". When the question names a metric the catalogue
+  marks NOT available, still use that metric's key: the system then tells the user it
+  is not available. Never replace it with another metric, and never answer the
+  availability yourself.
 - periods.current / periods.baseline: {"kind": "latest"} means the last complete month;
   {"kind": "relative", "unit": "month", "offset": -1} means "last month" (the last
   complete month), offset -2 the month before it, offset 0 the current, partial month;
@@ -32,7 +44,7 @@ Rules:
 - filters: dimension and value pairs the question restricts to (for example state "SP").
   Copy the value as written; it is checked against the data later.
 - clarification: a short question back to the user, only when the question is too vague
-  to classify.
+  to classify. Never use it to say that data or a metric is not available.
 - For a follow-up such as "what about by region?", start from the previous intent and
   change only what the new question changes."""
 
@@ -58,6 +70,18 @@ EXAMPLES: list[tuple[str, dict[str, Any]]] = [
         {"intent": "metric_lookup", "metric_keys": ["order_volume"],
          "filters": [{"dimension": "state", "value": "SP"}],
          "periods": {"current": {"kind": "relative", "unit": "month", "offset": -1}}},
+    ),
+    (
+        "What share of valid orders in each region came from first-time customers in 2017?",
+        {"intent": "adhoc",
+         "periods": {"current": {"kind": "explicit", "start": "2017-01-01",
+                                 "end": "2017-12-31"}}},
+    ),
+    (
+        "What was revenue in each week of May 2018?",
+        {"intent": "adhoc", "metric_keys": ["revenue"],
+         "periods": {"current": {"kind": "explicit", "start": "2018-05-01",
+                                 "end": "2018-05-31"}}},
     ),
     (
         "What will revenue be next month?",

@@ -1,4 +1,4 @@
-"""POST /api/datasets/{id}/ask — a question through the agent (template answers).
+"""POST /api/datasets/{id}/ask — a question through the agent.
 
 The dataset_id comes from the path and is checked for ownership and readiness here; the
 agent receives it once and nodes cannot change it.

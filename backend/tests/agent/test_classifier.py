@@ -6,6 +6,7 @@ from tests.agent.agent_helpers import (
     LAST_MONTH,
     evidence_by_label,
     intent,
+    intent_calls,
     query_rows,
     run_row,
     step_rows,
@@ -23,7 +24,7 @@ def test_valid_output_is_parsed_and_answered(ask, synthetic: SyntheticIds, app_c
     assert revenue["period"] == {"current": {"start": "2018-02-01", "end": "2018-02-28"}}
     assert revenue["measure_used"] == "item revenue"
     assert "R$ 185.50" in result["answer"]["summary"]
-    assert len(llm.calls) == 1
+    assert intent_calls(llm) == 1
     classify = step_rows(app_conn, result["run_id"])[0]
     assert (classify["node"], classify["status"], classify["attempt"]) == (
         "classify_intent", "ok", 1)  # fmt: skip
@@ -32,7 +33,7 @@ def test_valid_output_is_parsed_and_answered(ask, synthetic: SyntheticIds, app_c
 def test_invalid_json_is_retried_once(ask, synthetic: SyntheticIds, app_conn) -> None:
     result, llm = ask(synthetic.a, "Revenue last month?", "this is not json", REVENUE_LAST_MONTH)
     assert result["status"] == "succeeded"
-    assert len(llm.calls) == 2
+    assert intent_calls(llm) == 2
     # The retry tells the model what was wrong.
     assert "not valid for the required JSON schema" in llm.calls[1][1][-1].content
     assert step_rows(app_conn, result["run_id"])[0]["attempt"] == 2

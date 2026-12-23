@@ -1,13 +1,16 @@
-"""The LangGraph workflow (spec 9.2), for the routes built so far.
+"""The LangGraph workflow (spec 9.2).
 
 classify_intent → resolve_periods → check_capabilities → route
   metric_lookup → build_plan → run_templates → build_evidence
   rca           → build_plan → decompose → build_evidence   (decompose runs the RCA engine,
                                                              which runs its own templates)
+  adhoc         → retrieve_context → generate_sql (⟲ at most 2 repairs) → build_evidence
+                  (each generate_sql step writes, validates with sqlguard and executes)
   forecast / anomaly → load_ml_results → respond
-  adhoc / unsupported / clarification → respond
+  unsupported / clarification → respond
 build_evidence → write_answer → verify_answer ─fail(1×)→ write_answer
                                               └fail again→ template_answer → respond
+(a regeneration is skipped for the template answer when it would not fit in 12 steps)
 → respond
 
 Every node is wrapped by `audited_node`: one audit_steps row per node, a 12-step limit,
@@ -20,6 +23,7 @@ from typing import Any
 from langgraph.graph import END, START, StateGraph
 
 from app.agent.nodes import Deps
+from app.agent.nodes.adhoc import after_sql, generate_sql, retrieve_context
 from app.agent.nodes.answer import (
     after_verify,
     build_evidence,
@@ -43,6 +47,8 @@ NODES = {
     "build_plan": build_plan,
     "run_templates": run_templates,
     "decompose": decompose,
+    "retrieve_context": retrieve_context,
+    "generate_sql": generate_sql,
     "build_evidence": build_evidence,
     "write_answer": write_answer,
     "verify_answer": verify_answer,
@@ -56,6 +62,8 @@ def after_checks(state: dict[str, Any]) -> str:
     route = state["route"]
     if route in ("metric_lookup", "rca"):
         return "build_plan"
+    if route == "adhoc":
+        return "retrieve_context"
     if route in ("forecast", "anomaly"):
         return "load_ml_results"
     return "respond"
@@ -82,7 +90,18 @@ def build_graph(deps: Deps, nodes: dict[str, Any] | None = None, *, max_steps: i
     graph.add_conditional_edges(
         "check_capabilities",
         after_checks,
-        {"build_plan": "build_plan", "load_ml_results": "load_ml_results", "respond": "respond"},
+        {
+            "build_plan": "build_plan",
+            "retrieve_context": "retrieve_context",
+            "load_ml_results": "load_ml_results",
+            "respond": "respond",
+        },
+    )
+    graph.add_edge("retrieve_context", "generate_sql")
+    graph.add_conditional_edges(
+        "generate_sql",
+        after_sql,
+        {"build_evidence": "build_evidence", "generate_sql": "generate_sql"},
     )
     graph.add_conditional_edges(
         "build_plan", after_plan, {"decompose": "decompose", "run_templates": "run_templates"}
@@ -93,7 +112,7 @@ def build_graph(deps: Deps, nodes: dict[str, Any] | None = None, *, max_steps: i
     graph.add_edge("write_answer", "verify_answer")
     graph.add_conditional_edges(
         "verify_answer",
-        after_verify,
+        partial(after_verify, max_steps=max_steps),
         {
             "respond": "respond",
             "write_answer": "write_answer",

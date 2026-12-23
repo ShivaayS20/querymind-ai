@@ -13,6 +13,8 @@ from sqlalchemy import text
 
 from app.agent.graph import MAX_STEPS, RUN_TIMEOUT_SECONDS, build_graph
 from app.agent.nodes import Deps
+from app.agent.nodes.adhoc import SqlRepairsExhausted
+from app.agent.nodes.answer import TemplateVerificationError
 from app.api.runs import json_numbers
 from app.audit import store
 from app.audit.steps import RunTimeout, StateViolation, StepLimitExceeded
@@ -64,6 +66,10 @@ def _failure_message(exc: Exception) -> str:
         return f"The language model could not be reached: {exc}"
     if isinstance(exc, MetricError | RcaError):
         return f"The analysis could not run: {exc}"
+    if isinstance(exc, SqlRepairsExhausted):
+        return "No valid query could be written for this question after 2 repairs."
+    if isinstance(exc, TemplateVerificationError):
+        return "No answer passed verification, so none is returned."
     if isinstance(exc, StepLimitExceeded | RunTimeout | StateViolation):
         return f"The run was stopped: {exc}"
     return "The question could not be answered because of an internal error."
@@ -79,6 +85,7 @@ def run_question(
     nodes: dict[str, Any] | None = None,
     max_steps: int = MAX_STEPS,
 ) -> dict[str, Any]:
+    conversation_id = conversation_id or uuid.uuid4()
     ctx = store.start_run(
         user_id, ds.dataset_id, route="agent", question=question, conversation_id=conversation_id
     )
@@ -92,8 +99,13 @@ def run_question(
         "warnings": [],
         "query_ids": [],
         "rca": None,
+        "adhoc": None,
+        "sql": None,
+        "sql_feedback": [],
         "draft": None,
         "verification": None,
+        "answer_feedback": [],
+        "fallback": False,
         "sql_attempts": 0,
         "answer_attempts": 0,
         "steps": 0,
@@ -113,6 +125,7 @@ def run_question(
         )
         return {
             "run_id": str(ctx.run_id),
+            "conversation_id": str(conversation_id),
             "status": "failed",
             "answer": {"summary": message, "findings": [], "caveats": []},
             "evidence": [],
@@ -141,9 +154,11 @@ def run_question(
     return json_numbers(
         {
             "run_id": str(ctx.run_id),
+            "conversation_id": str(conversation_id),
             "status": "succeeded",
             "route": final["route"],
             "answer": answer,
+            "verification": final.get("verification"),
             "evidence": evidence,
             "queries": run_queries(ctx.run_id),
         }

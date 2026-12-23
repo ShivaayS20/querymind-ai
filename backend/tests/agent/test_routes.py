@@ -14,10 +14,12 @@ from tests.agent.agent_helpers import (
 )
 from tests.fixtures.synthetic import SyntheticIds
 
-METRIC_PATH = [
-    "classify_intent", "resolve_periods", "check_capabilities", "build_plan", "run_templates",
-    "build_evidence", "write_answer", "verify_answer", "respond",
-]  # fmt: skip
+# No AnswerDraft is scripted here, so both writer attempts fail and the verified template
+# answer is delivered (the answer flow itself is tested in test_answer_flow.py).
+FALLBACK = ["build_evidence", "write_answer", "verify_answer", "write_answer", "verify_answer",
+            "template_answer", "respond"]  # fmt: skip
+METRIC_PATH = ["classify_intent", "resolve_periods", "check_capabilities", "build_plan",
+               "run_templates", *FALLBACK]  # fmt: skip
 
 
 def test_metric_lookup_reaches_respond(ask, synthetic: SyntheticIds, app_conn) -> None:
@@ -35,7 +37,7 @@ def test_rca_reaches_respond_with_template_answer(ask, synthetic: SyntheticIds, 
     assert result["route"] == "rca" and result["status"] == "succeeded"
     assert nodes(app_conn, result["run_id"]) == [
         "classify_intent", "resolve_periods", "check_capabilities", "build_plan", "decompose",
-        "build_evidence", "write_answer", "verify_answer", "respond",
+        *FALLBACK,
     ]  # fmt: skip
     answer = result["answer"]
     # Feb 2018 vs Jan 2018 (dataset A): 180.00 -> 185.50.
@@ -51,6 +53,29 @@ def test_rca_reaches_respond_with_template_answer(ask, synthetic: SyntheticIds, 
     assert {q["node"] for q in result["queries"]} == {"decompose"}
 
 
+def test_rca_always_reports_drilldown_and_impact(ask, synthetic: SyntheticIds) -> None:
+    # The writer mentions none of them; code adds all three, with evidence and the months.
+    rca = intent("rca", metric_keys=["revenue"], periods=LAST_MONTH)
+    draft = {
+        "summary": "Item revenue changed in 2018-02, compared with 2018-01.",
+        "findings": [{"text": "Item revenue is compared for both months.",
+                      "evidence_ids": ["E1"], "kind": "change"}],
+        "caveats": [],
+    }  # fmt: skip
+    result, llm = ask(synthetic.a, "Why did revenue change last month?", rca, drafts=[draft])
+    assert result["verification"]["fallback"] is None
+    drill, cancelled, refunds = result["answer"]["findings"][-3:]
+    assert drill["text"].startswith("Within garden, by ") and drill["evidence_ids"]
+    assert cancelled["text"] == (
+        "Cancelled or unavailable orders: 1 (33.3% of orders placed) worth R$ 40.00 in 2018-02, "
+        "against 0 (0.0%) worth R$ 0.00 in 2018-01."
+    )
+    assert len(cancelled["evidence_ids"]) == 6
+    assert refunds["text"].startswith("Refund impact is not available")
+    prompt = next(m[-1].content for name, m in llm.calls if name == "AnswerDraft")
+    assert "Cancelled orders" not in prompt and "Refund impact" not in prompt
+
+
 def test_unsupported_lists_available_metrics(ask, synthetic: SyntheticIds, app_conn) -> None:
     result, _ = ask(synthetic.a, "Delete the orders table", intent("unsupported"))
     assert result["route"] == "unsupported"
@@ -61,12 +86,10 @@ def test_unsupported_lists_available_metrics(ask, synthetic: SyntheticIds, app_c
     assert query_rows(app_conn, result["run_id"]) == []
 
 
-def test_forecast_and_adhoc_reach_respond(ask, synthetic: SyntheticIds, app_conn) -> None:
-    result, _ = ask(synthetic.a, "Revenue next month?", intent("forecast", metric_keys=["revenue"]))
+def test_forecast_reaches_respond(ask, synthetic: SyntheticIds, app_conn) -> None:
+    result, _ = ask(synthetic.b, "Revenue next month?", intent("forecast", metric_keys=["revenue"]))
     assert result["route"] == "forecast" and "not available yet" in result["answer"]["summary"]
     assert nodes(app_conn, result["run_id"])[-2:] == ["load_ml_results", "respond"]
-    result, _ = ask(synthetic.a, "Top sellers by freight?", intent("adhoc"))
-    assert result["route"] == "adhoc" and "not supported yet" in result["answer"]["summary"]
 
 
 def test_rca_on_another_metric_is_unsupported(ask, synthetic: SyntheticIds) -> None:

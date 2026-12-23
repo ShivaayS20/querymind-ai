@@ -8,8 +8,9 @@
   - records ok or failed, the attempt count, input and output summaries (2 KB each),
     the error and the latency, even when the node raises.
 
-A node may put `_attempt` in its update (for example 2 after an LLM retry); the wrapper
-removes it from the update and stores it on the step.
+A node may put `_attempt` in its update (for example 2 after an LLM retry) and `_status`
+("retry" when its work will be repeated, such as a rejected SQL query); the wrapper removes
+both from the update and stores them on the step.
 """
 
 import time
@@ -63,6 +64,7 @@ def audited_node(
         token = store.current_step.set(AuditContext(state["run_id"], step_id))
         started = time.perf_counter()
         attempt = 1
+        status = "ok"
         try:
             if steps >= max_steps:
                 raise StepLimitExceeded(f"the run reached the limit of {max_steps} steps")
@@ -70,6 +72,7 @@ def audited_node(
                 raise RunTimeout("the run exceeded its time limit")
             update = dict(fn(state) or {})
             attempt = int(update.pop("_attempt", 1))
+            status = str(update.pop("_status", "ok"))
             touched = protected & set(update)
             if touched:
                 raise StateViolation(f"node {name!r} tried to change {sorted(touched)}")
@@ -87,7 +90,7 @@ def audited_node(
             store.current_step.reset(token)
         store.finish_step(
             step_id,
-            "ok",
+            status,
             attempt=attempt,
             output_summary=_brief(update),
             latency_ms=int((time.perf_counter() - started) * 1000),

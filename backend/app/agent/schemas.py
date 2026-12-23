@@ -61,6 +61,30 @@ def intent_model() -> type[IntentBase]:
     )
 
 
+class SqlDraft(BaseModel):
+    """generate_sql output: one SELECT; sqlguard decides whether it may run."""
+
+    sql: str = Field(max_length=5000)
+    explanation: str = Field(default="", max_length=500)
+
+
+FindingKind = Literal["change", "contributor", "offset", "context", "caveat"]
+
+
+class Finding(BaseModel):
+    text: str = Field(max_length=600)
+    evidence_ids: list[str] = Field(default_factory=list, max_length=20)
+    kind: FindingKind
+
+
+class AnswerDraft(BaseModel):
+    """write_answer output (spec 9.5)."""
+
+    summary: str = Field(max_length=800)
+    findings: list[Finding] = Field(default_factory=list, max_length=12)
+    caveats: list[str] = Field(default_factory=list, max_length=10)
+
+
 class AgentState(TypedDict, total=False):
     # Set once by the API. A node that returns any of these raises StateViolation.
     run_id: uuid.UUID
@@ -81,10 +105,17 @@ class AgentState(TypedDict, total=False):
     query_ids: list[int]
     results: list[dict[str, Any]]
     rca: dict[str, Any] | None
+    # Ad-hoc path
+    context: str
+    sql: str | None
+    sql_feedback: list[str]
+    adhoc: dict[str, Any] | None
     # Answer
     evidence: list[dict[str, Any]]
     draft: dict[str, Any] | None
     verification: dict[str, Any] | None
+    answer_feedback: list[str]
+    fallback: bool
     answer: dict[str, Any]
     # Counters
     sql_attempts: int

@@ -47,3 +47,7 @@ def nodes(conn: Connection, run_id: str) -> list[str]:
 
 def evidence_by_label(result: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {e["label"]: e for e in result["evidence"]}
+
+
+def intent_calls(llm) -> int:
+    return sum(1 for name, _ in llm.calls if name == "Intent")

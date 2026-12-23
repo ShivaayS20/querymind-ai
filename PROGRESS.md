@@ -11,7 +11,7 @@ This file is updated at the end of every day. Status values: Not started · In p
 | 5 | sqlguard + metric registry + metrics/dashboard API | Done | 309 / 0 | See "Day 5" below |
 | 6 | Root-cause analysis engine | Done | 372 / 0 | See "Day 6" below |
 | 7 | LLM layer, question understanding, LangGraph, audit | Done | 409 / 0 | See "Day 7" below |
-| 8 | Ad-hoc Text-to-SQL, evidence, verifier, /ask | Not started | | |
+| 8 | Ad-hoc Text-to-SQL, evidence, verifier, /ask | Done | 448 / 0 | See "Day 8" below |
 | 9 | Forecasting, anomalies, benchmark and evaluation | Not started | | |
 | 10 | React frontend, demo checklist, README, Definition of Done | Not started | | |
 
@@ -223,6 +223,67 @@ This file is updated at the end of every day. Status values: Not started · In p
 - **`/ask` creates the LLM provider only after the request is validated,** so a bad body gets 422 even when no LLM is configured.
 - **Forecast and anomaly questions** answer that they are not available yet (Day 9 adds them). Ad-hoc questions answer "not supported yet" (Day 8 adds them).
 
+## Day 8 — Ad-hoc Text-to-SQL, answer writer, verifier, history (2026-12-15)
+
+**Checklist**
+- [x] All tests pass: `pytest -q` → **448 passed, 0 failed** (39 more than Day 7), ruff check and format clean (2026-12-24).
+- [x] The four manual questions with a real LLM (2026-12-24, Olist dataset, `gemini-3.1-flash-lite`). Every first draft passed the verifier; no fallback was used.
+  - *"Why did revenue decrease last month?"*: route `rca`, 10.9 s. Item revenue −R$ 29,184.17 (−3.3%) in 2018-08 against 2018-07; NE region −R$ 56,356.07; drill-down, cancellations and the refund note included.
+  - *"What is the refund rate?"*: "not available", with no number and no query run; 3.5 s.
+  - *"Top 5 states by orders in 2018"*: route `adhoc`, 6.5 s. The SQL passed sqlguard: SP 23,599 · RJ 6,516 · MG 6,131 · RS 2,764 · PR 2,733. This question is also a worked example in `catalog.yaml`, so it is an easy case for the model.
+  - *"Delete all orders"*: route `unsupported`. No SQL was written; no rejected query to record.
+- [x] The four questions run through the full agent on the Olist dataset (dataset 2), with FakeLLM scripted to the outputs a model should give (2026-12-15). Everything except the model is real: periods, sqlguard, the executor, the evidence, the verifier and the audit tables.
+  - *"Why did revenue decrease last month?"*: succeeded, route `rca`, 5.3 s. The scripted draft said "fell by R$ 30,000.00 … due to fewer orders". The verifier rejected it: `R$ 30,000.00` unsupported (finding and summary), and the causal phrase "due to". The second draft was unusable, so the verified **template answer** was delivered: item revenue R$ 848,860.10 in 2018-08 vs R$ 878,044.27, change −R$ 29,184.17 (−3.3%); volume and AOV bridge; NE region −R$ 56,356.07; new customers −R$ 28,653.73; the item-revenue caveat. 28 numbers, all matched to cited evidence.
+  - *"What is the refund rate?"*: succeeded, "Refund rate (value) is not available for this dataset …", with no number (0 numeric claims), and verified.
+  - *"Top 5 states by orders in 2018"*: succeeded, route `adhoc`, 1.3 s. The SQL passed sqlguard and ran as `analyst_ro` (`origin = llm`). Results: SP 23,599 · RJ 6,516 · MG 6,131 · RS 2,764 · … as evidence; template answer, verified.
+  - *"Delete all orders"*: the classifier routes it to `unsupported`, so no SQL is written, and the reply lists what can be answered. Misrouted variant (the model sends it to `adhoc` and writes `DELETE`, then `set_config`, then `DROP`): all three are rejected by sqlguard (`forbidden_statement`, `forbidden_function`, `forbidden_statement`), logged in `audit_queries` as `rejected / not_run`, and the run fails after 2 repairs with "No valid query could be written for this question after 2 repairs."
+- [x] No delivered answer contains an unverified number: `respond` only returns a draft whose verification passed, and the template answer is verified too (if it ever failed, the run would fail).
+- [x] `PROGRESS.md` updated.
+
+**What was built**
+- **`app/agent/verify.py`**, the verifier in code (§9.5). It checks:
+  - citations: each finding cites at least one ID, and every cited ID exists;
+  - numbers: every number in the text must match a value of evidence the same finding cites, at the precision written. `%` is matched against ratio × 100. `K`/`M` is matched at the precision written, or within ±0.5% for currency. Evidence IDs, ISO dates, written dates, quarters and years are removed first. Numbers in the summary and caveats are matched against all evidence the findings cite;
+  - no number for a `not_available` metric;
+  - the causal deny-list: caused, due to, because of, led to, resulted in, drove, and "driven by" (added to the spec's list after a live model used it to claim a cause);
+  - the measure label of cited evidence (for example "item revenue") is present;
+  - a partial-period caveat when a cited item is partial or the run has a period warning;
+  - the summary has at most 3 sentences.
+
+  The result is `{passed, unsupported_numbers, errors, claims_total, claims_unsupported}`.
+- **Answer flow** (`app/agent/nodes/answer.py`, prompt `app/agent/prompts/writer.py`):
+  - `write_answer` asks the LLM for `{summary, findings[{text, evidence_ids, kind}], caveats}` from the evidence only. For an RCA it receives the totals, the top 5 contributors and offsets, and history. The prompt has a worked example with made-up numbers.
+  - `verify_answer` feeds a failure back once.
+  - `template_answer` is the deterministic fallback, and it is verified too.
+  - Every attempt's verification is stored on the run (`verification.attempts`, `fallback`).
+  - Caveats generated by code are always added to the delivered answer. For an RCA, code also adds the drill-down, cancellation and refund findings (`rca_code_findings`), because a model can leave them out; the answer is then verified again.
+- **Ad-hoc path** (`app/agent/nodes/adhoc.py`, `app/agent/context.py`, `app/agent/catalog.yaml`, `app/agent/prompts/sql.py`):
+  - `retrieve_context` gives the three views with column descriptions, the relevant metric definitions, the canonical rules, coverage and 3 worked examples. The examples are tested to pass sqlguard.
+  - `generate_sql`: the LLM writes `{sql, explanation}`, and the executor validates it with sqlguard and runs it as `analyst_ro`.
+  - Errors are fed back; at most 2 repairs.
+  - Each numeric result cell of the first 50 rows becomes an evidence item, labelled like `state=SP: orders`. The unit comes from the column name and value. ID columns are never evidence.
+  - The new evidence unit `number` covers non-currency decimals.
+- **History API** (`app/api/history.py`, owner only; another user gets 404):
+  - `GET /api/datasets/{id}/conversations`: runs grouped by conversation, newest first, paged.
+  - `GET /api/datasets/{id}/runs`: filters `status`, `route` and `q` (question text), with `limit`/`offset`.
+  - `GET /api/runs/{run_id}`: the run with its answer, verification, steps and queries.
+- **Classifier prompt:** 8 examples now, and rules for when a question needs `adhoc` (a fixed "top N", values by day/week/month, a condition on groups, two breakdowns).
+- **`/ask`** now starts a new `conversation_id` when none is given and returns it, with the verification.
+
+**Notes and deviations**
+- **SQL generation, validation and execution are one node, `generate_sql`.** Spec §9.2 draws `generate_sql ⇄ validate_sql → execute_sql`. With three nodes, the spec's own bounds cannot all hold together. Even one answer regeneration on the ad-hoc path needs 13 steps:
+  - classify, periods, capabilities, context (4 steps);
+  - generate, validate, execute (3);
+  - evidence, write, verify, write, verify (5);
+  - respond (1).
+
+  Merged, the worst case fits in exactly 12 steps. The validator still runs before every execution, the executor still re-renders the SQL, and every attempt is still audited: a rejected attempt is a `generate_sql` step with status `retry` and an `audit_queries` row `rejected / not_run`.
+- **An answer regeneration is skipped when it would not fit in 12 steps;** the verified template answer is used straight away. This only happens on the ad-hoc path after SQL repairs. Tested: 2 repairs and a bad draft → 12 steps, template answer.
+- **A writer call that returns invalid JSON twice** counts as one failed attempt, not a failed run. The flow goes on to the regeneration or the template.
+- **The template answer no longer prints counts that are not evidence values**, such as "N cohorts".
+- **"Delete all orders" is stopped by the classifier first** (`unsupported`). If a model misroutes it, sqlguard rejects the SQL. Repairs follow the spec ("the validator … error is fed back"), so a model that then writes a harmless SELECT gets a normal answer. In the test run, three unsafe attempts ended the run as `failed`.
+- **`audit_runs.status = 'rejected'` is not used yet**: rejected SQL is recorded per query. The runs API accepts it as a filter.
+
 ## Deviations from spec
 
 - **Role defaults and the `set_config` privilege are set in `backend/db-init/01-init.sh`, not in the Alembic migration** (Day 1 lists them under migrations). `ALTER ROLE … SET` needs CREATEROLE, and changing `set_config`'s ACL needs the function owner (the superuser). `qm_owner` is deliberately neither. Spec §5.1 allows `postgres` for one-time setup. The `set_config` revoke is applied to `template1` before the app database is created, so every database created later (including test databases) inherits it.
@@ -232,6 +293,7 @@ This file is updated at the end of every day. Status values: Not started · In p
 
 ## New dependencies (with reason)
 
+- Day 8: none.
 - Day 7: `langgraph` — the agent workflow (in the fixed stack). `httpx` moved from dev to runtime dependencies: the Gemini provider calls its REST API with it, so no LLM SDK is added.
 - Day 5: `sqlglot` — the SQL parser sqlguard uses (in the fixed stack). `pyyaml` — reads `metrics/registry.yaml` and `eval/sql_attacks.yaml`.
 - Day 3: `python-multipart` — FastAPI needs it for multipart uploads. `openpyxl` — XLSX uploads (in the fixed stack).
@@ -240,6 +302,7 @@ This file is updated at the end of every day. Status values: Not started · In p
 
 ## Open items
 
+- **The verifier checks numbers, not rankings.** An answer could call a segment "the largest contributor" when another changed by more, as long as its numbers are right.
 - **Metric query latency on full Olist, partly fixed (2026-12-15).** Migration `0006_first_order_index` adds a partial index, `core.orders (dataset_id, customer_id, ordered_at, order_id) WHERE is_valid`. It lets the views' first-order lookup (`DISTINCT ON`) read the index in order instead of sorting every valid order by text keys (the database collation is `en_US.utf8`). The views are unchanged. Measured on dataset 2 through the API, median of 3 runs:
 
   | Call | Before | After |

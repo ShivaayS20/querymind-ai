@@ -3,7 +3,7 @@
 from typing import Any
 
 from app.agent.filters import FilterValueError, check_filters
-from app.agent.nodes import Deps, audit_ctx
+from app.agent.nodes import Deps, audit_ctx, usage_update
 from app.agent.periods import PeriodError, resolve_all
 from app.agent.prompts.classifier import build_messages
 from app.agent.schemas import intent_model
@@ -21,14 +21,7 @@ def classify_intent(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
     intent, usage = deps.llm.generate_structured(messages, intent_model())
     data = intent.model_dump(mode="json")
     route = "clarification" if data.get("clarification") else data["intent"]
-    return {
-        "intent": data,
-        "route": route,
-        "llm_model": usage.model,
-        "prompt_tokens": state.get("prompt_tokens", 0) + usage.prompt_tokens,
-        "completion_tokens": state.get("completion_tokens", 0) + usage.completion_tokens,
-        "_attempt": usage.attempts,
-    }
+    return {"intent": data, "route": route, **usage_update(state, usage)}
 
 
 def resolve_periods(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
@@ -52,9 +45,9 @@ def check_capabilities(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
     """Resolve the revenue measure, mark unmet metrics not_available (no query is run for
     them later) and check filter values against the data."""
     route = state["route"]
+    intent = state["intent"]
     if route not in DATA_ROUTES:
         return {}
-    intent = state["intent"]
     registry = get_registry()
     keys = list(dict.fromkeys(intent.get("metric_keys") or []))
     if route == "rca":
