@@ -14,6 +14,7 @@ from typing import Any
 from app.agent.evidence import EvidenceBuilder
 from app.agent.nodes import Deps, usage_update
 from app.agent.nodes.adhoc import adhoc_evidence
+from app.agent.nodes.ml import ml_answer, ml_evidence
 from app.agent.periods import describe_period
 from app.agent.prompts.writer import build_messages
 from app.agent.schemas import AnswerDraft
@@ -110,6 +111,9 @@ def build_evidence(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
     if state.get("rca") is not None:
         return {"evidence": state["rca"]["evidence"]}
     ev = EvidenceBuilder(deps.ds.currency)
+    if state.get("ml") is not None:
+        ml = ml_evidence(ev, state["ml"])
+        return {"evidence": ev.as_list(), "ml": ml}
     if state.get("adhoc") is not None:
         label = "net revenue" if deps.ds.net_available else "item revenue"
         row_ids, caveats = adhoc_evidence(ev, state["adhoc"], label)
@@ -314,6 +318,8 @@ def template(state: dict[str, Any]) -> dict[str, Any]:
         return _rca_answer(state, evidence)
     if state.get("adhoc") is not None:
         return _adhoc_answer(state, evidence)
+    if state.get("ml") is not None:
+        return ml_answer(state["ml"], evidence, required_caveats(state))
     return _metric_answer(state, evidence)
 
 
@@ -324,6 +330,8 @@ def required_caveats(state: dict[str, Any]) -> list[str]:
         extra = state["rca"]["caveats"]
     elif state.get("adhoc") is not None:
         extra = state["adhoc"].get("caveats", [])
+    elif state.get("ml") is not None:
+        extra = state["ml"].get("caveats", [])
     else:
         for result in state.get("results") or []:
             extra.extend(result["caveats"])
@@ -463,6 +471,7 @@ def respond(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
         available = [m["display_name"] for m in catalogue(deps.ds) if m["available"]]
         reason = {
             "rca_metric": "Root-cause analysis covers revenue only. ",
+            "ml_metric": "Forecasts and anomaly checks cover daily revenue only. ",
         }.get(intent.get("unsupported_reason"), "I can't answer that question. ")
         answer = {
             "summary": reason + "I can answer questions about: " + ", ".join(available) + ".",

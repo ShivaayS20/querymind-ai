@@ -11,7 +11,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.agent.schemas import intent_model
-from app.api import ask, auth, datasets, history, metrics, rca
+from app.api import ask, auth, datasets, evaluation, history, metrics, ml, rca
 from app.api.errors import error_response, install_error_handlers
 from app.config import get_settings
 from app.db import analyst_engine, app_engine
@@ -46,6 +46,8 @@ app.include_router(metrics.router)
 app.include_router(rca.router)
 app.include_router(ask.router)
 app.include_router(history.router)
+app.include_router(ml.router)
+app.include_router(evaluation.router)
 
 # Multipart framing overhead allowed on top of the file-size limit.
 _MULTIPART_SLACK = 1024 * 1024

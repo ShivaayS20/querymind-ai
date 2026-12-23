@@ -30,6 +30,9 @@ Rules:
   or month, a fixed number of groups ("top 3"), a condition on the groups, or two
   breakdowns at once. "Which regions had the most revenue?" names no number of groups, so
   it is metric_lookup with the region dimension.
+- The two rules above are about past data. A question about revenue after the data ends
+  (forecast, predict, expect, next weeks or months) is always forecast, also when it names
+  days or weeks.
 - metric_keys: only keys from the catalogue, and only the metrics the question asks about.
   For revenue questions use "revenue". When the question names a metric the catalogue
   marks NOT available, still use that metric's key: the system then tells the user it

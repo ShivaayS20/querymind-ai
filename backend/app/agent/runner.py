@@ -100,6 +100,7 @@ def run_question(
         "query_ids": [],
         "rca": None,
         "adhoc": None,
+        "ml": None,
         "sql": None,
         "sql_feedback": [],
         "draft": None,

@@ -110,6 +110,8 @@ class AgentState(TypedDict, total=False):
     sql: str | None
     sql_feedback: list[str]
     adhoc: dict[str, Any] | None
+    # Forecast / anomaly path
+    ml: dict[str, Any] | None
     # Answer
     evidence: list[dict[str, Any]]
     draft: dict[str, Any] | None

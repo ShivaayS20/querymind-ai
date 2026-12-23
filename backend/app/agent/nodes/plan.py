@@ -1,4 +1,4 @@
-"""build_plan → run_templates (metric_lookup) or decompose (rca); load_ml_results.
+"""build_plan → run_templates (metric_lookup) or decompose (rca).
 
 All numbers come from the deterministic engines: the metrics engine and the RCA
 engine, both running registry templates through sqlguard. The LLM chose only the metric
@@ -14,8 +14,6 @@ from app.metrics.engine import change, compute
 from app.metrics.registry import get_registry
 from app.rca.engine import Period, run_rca
 from app.rca.templates import DIMENSIONS as RCA_DIMENSIONS
-
-ML_NOT_READY = "Forecasting and anomaly detection are not available yet."
 
 
 def _period(raw: dict[str, Any] | None) -> Period | None:
@@ -142,7 +140,3 @@ def decompose(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
         metric=plan["metric"],
     )
     return {"rca": result}
-
-
-def load_ml_results(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
-    return {"answer": {"summary": ML_NOT_READY, "findings": [], "caveats": []}}

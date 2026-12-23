@@ -6,7 +6,7 @@ classify_intent → resolve_periods → check_capabilities → route
                                                              which runs its own templates)
   adhoc         → retrieve_context → generate_sql (⟲ at most 2 repairs) → build_evidence
                   (each generate_sql step writes, validates with sqlguard and executes)
-  forecast / anomaly → load_ml_results → respond
+  forecast / anomaly → load_ml_results → build_evidence
   unsupported / clarification → respond
 build_evidence → write_answer → verify_answer ─fail(1×)→ write_answer
                                               └fail again→ template_answer → respond
@@ -32,7 +32,8 @@ from app.agent.nodes.answer import (
     verify_answer,
     write_answer,
 )
-from app.agent.nodes.plan import build_plan, decompose, load_ml_results, run_templates
+from app.agent.nodes.ml import load_ml_results
+from app.agent.nodes.plan import build_plan, decompose, run_templates
 from app.agent.nodes.understand import check_capabilities, classify_intent, resolve_periods
 from app.agent.schemas import READ_ONLY_KEYS, AgentState
 from app.audit.steps import audited_node
@@ -120,6 +121,6 @@ def build_graph(deps: Deps, nodes: dict[str, Any] | None = None, *, max_steps: i
         },
     )
     graph.add_edge("template_answer", "respond")
-    graph.add_edge("load_ml_results", "respond")
+    graph.add_edge("load_ml_results", "build_evidence")
     graph.add_edge("respond", END)
     return graph.compile()

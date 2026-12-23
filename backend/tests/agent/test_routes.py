@@ -87,9 +87,14 @@ def test_unsupported_lists_available_metrics(ask, synthetic: SyntheticIds, app_c
 
 
 def test_forecast_reaches_respond(ask, synthetic: SyntheticIds, app_conn) -> None:
+    # Dataset B never has a trained forecast (see test_ml_agent.py for the trained case).
     result, _ = ask(synthetic.b, "Revenue next month?", intent("forecast", metric_keys=["revenue"]))
-    assert result["route"] == "forecast" and "not available yet" in result["answer"]["summary"]
-    assert nodes(app_conn, result["run_id"])[-2:] == ["load_ml_results", "respond"]
+    assert (
+        result["route"] == "forecast"
+        and "No forecast has been trained" in result["answer"]["summary"]
+    )
+    path = nodes(app_conn, result["run_id"])
+    assert path[3:5] == ["load_ml_results", "build_evidence"] and path[-1] == "respond"
 
 
 def test_rca_on_another_metric_is_unsupported(ask, synthetic: SyntheticIds) -> None:

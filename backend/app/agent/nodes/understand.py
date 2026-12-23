@@ -11,7 +11,10 @@ from app.metrics.engine import catalogue, measure_label, missing_requirements
 from app.metrics.registry import get_registry
 
 DATA_ROUTES = ("metric_lookup", "rca")
+PERIOD_ROUTES = (*DATA_ROUTES, "anomaly")  # a forecast always starts after the data
 RCA_METRICS = ("revenue",)
+ML_ROUTES = ("forecast", "anomaly")
+ML_METRICS = ("revenue",)  # spec 11: the daily revenue series
 
 
 def classify_intent(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
@@ -25,7 +28,7 @@ def classify_intent(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
 
 
 def resolve_periods(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
-    if state["route"] not in DATA_ROUTES:
+    if state["route"] not in PERIOD_ROUTES:
         return {"periods": {}, "warnings": []}
     try:
         periods, warnings = resolve_all(state["intent"].get("periods"), deps.ds)
@@ -46,6 +49,17 @@ def check_capabilities(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
     them later) and check filter values against the data."""
     route = state["route"]
     intent = state["intent"]
+    if route in ML_ROUTES:
+        keys = list(dict.fromkeys(intent.get("metric_keys") or [])) or ["revenue"]
+        if any(k not in ML_METRICS for k in keys):
+            return {"route": "unsupported", "intent": {**intent, "unsupported_reason": "ml_metric"}}
+        if intent.get("filters"):
+            return _clarify(
+                state,
+                "Forecasts and anomaly checks cover the whole dataset's daily revenue. "
+                "Ask without a filter.",
+            )
+        return {"intent": {**intent, "metric_keys": keys}}
     if route not in DATA_ROUTES:
         return {}
     registry = get_registry()

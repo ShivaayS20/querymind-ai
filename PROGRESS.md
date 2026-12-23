@@ -12,7 +12,7 @@ This file is updated at the end of every day. Status values: Not started · In p
 | 6 | Root-cause analysis engine | Done | 372 / 0 | See "Day 6" below |
 | 7 | LLM layer, question understanding, LangGraph, audit | Done | 409 / 0 | See "Day 7" below |
 | 8 | Ad-hoc Text-to-SQL, evidence, verifier, /ask | Done | 448 / 0 | See "Day 8" below |
-| 9 | Forecasting, anomalies, benchmark and evaluation | Not started | | |
+| 9 | Forecasting, anomalies, benchmark and evaluation | Done | 545 / 0 | See "Day 9" below |
 | 10 | React frontend, demo checklist, README, Definition of Done | Not started | | |
 
 ## Day 1 — Foundation (2026-12-13)
@@ -284,6 +284,79 @@ This file is updated at the end of every day. Status values: Not started · In p
 - **"Delete all orders" is stopped by the classifier first** (`unsupported`). If a model misroutes it, sqlguard rejects the SQL. Repairs follow the spec ("the validator … error is fed back"), so a model that then writes a harmless SELECT gets a normal answer. In the test run, three unsafe attempts ended the run as `failed`.
 - **`audit_runs.status = 'rejected'` is not used yet**: rejected SQL is recorded per query. The runs API accepts it as a filter.
 
+## Day 9 — Forecasting, anomalies, benchmark and evaluation (2026-12-15)
+
+**Checklist**
+- [x] All tests pass: `pytest -q` → **545 passed, 0 failed** (97 new), ruff check and format clean (2026-12-24).
+  - `tests/unit/test_anomaly.py` 10 · `tests/integration/test_forecast.py` 12 · `tests/agent/test_ml_agent.py` 5 · `tests/agent/test_eval_runner.py` 3 · `tests/integration/test_benchmark.py` 67
+- [x] Forecast and anomaly endpoints work on Olist (dataset 2), through the HTTP API:
+  - `POST /forecast/train`: 200 in 1.7 s, audit run `6d6c4747-89b9-47ce-9d27-6bb9949aafbb`, forecast runs 1 (ridge, selected) and 2 (xgboost). Windows: train 2017-01-26 → 2018-05-11, validation 2018-05-12 → 2018-07-06, test 2018-07-07 → 2018-08-31. Results under "Measured results".
+  - `GET /forecast`: 200, returns run 1.
+  - `GET /anomalies` over the full complete range (2016-12-01 → 2018-08-31): 200 in 1.5 s, 29 flagged days (see notes).
+- [x] Forecast and anomaly questions through the agent on Olist, with FakeLLM scripted to the intent; everything else is real:
+  - "Forecast revenue for the next four weeks": succeeded in 0.73 s, 33 evidence items labelled "Forecast …" with status `forecast`. The verified template answer gives R$ 950,395.91 in total for 2018-09-01 → 2018-09-28, the test MAE vs the baseline, and the forecast caveat.
+  - "Were there unusual revenue days in November 2017?": succeeded in 0.78 s, 7 flagged days, including 2017-11-24 (Black Friday): R$ 152,653.74 against a four-week median of R$ 23,017.32, robust z 26.12. Verified template answer.
+- [x] The benchmark has 40 questions (15 metric, 10 root-cause, 10 ad-hoc, 5 unavailable). The expected values were computed by 25 hand-written SQL files over `core` with `python -m eval.compute_expected --dataset 2`.
+  - Cross-check: the independent SQL agrees with figures the agent produced on Days 7 and 8. For 2018-08 vs 2018-07: R$ 848,860.10 vs 878,044.27, change −29,184.17, orders 6,421 vs 6,233, NE −56,356.07. Top states 2018: SP 23,599, RJ 6,516, MG 6,131, RS 2,764.
+- [x] Full evaluation runs with the real LLM are recorded; see "Evaluation runs" below. This code is run 8: **40 / 40**.
+- [x] `PROGRESS.md` updated.
+
+**What was built**
+- **`app/ml/series.py`**: daily revenue via the metrics engine (`revenue`, grain `day`; registry template → sqlguard → analyst_ro), in chunks of at most 365 days to stay under the executor's row cap.
+  - The series covers the latest unbroken run of complete months, with missing days filled with 0.
+- **`app/ml/forecast.py`**: features, leakage guard (`LeakageError`), chronological `split`, seasonal-naive baseline, Ridge and XGBoost candidates, `select`, and `run_forecast` (direct, no recursion).
+- **`app/ml/anomaly.py`**: rolling 28-day median and MAD excluding the day, robust z, the |z| > 3.5 threshold, the MAD = 0 guard, and the 28-day history minimum.
+- **`app/ml/store.py`** and **`app/api/ml.py`**:
+  - `POST /api/datasets/{id}/forecast/train` and `GET /api/datasets/{id}/forecast` return 404 when nothing is trained.
+  - `GET /api/datasets/{id}/anomalies?start&end` reads the 28 days before `start` as history.
+  - Too little data → 409.
+  - Each call is an audited run.
+- **Agent:** `app/agent/nodes/ml.py`. The paths are `forecast/anomaly → load_ml_results → build_evidence → write_answer → verify_answer …`.
+  - A forecast question reads the latest selected run and never trains one; with none trained, the answer says so, with no number.
+  - An anomaly question checks the resolved period (default: last complete month).
+  - Forecast values are labelled "Forecast …" with status `forecast`, plus a caveat that they are predictions.
+  - Forecast and anomaly questions about metrics other than revenue → unsupported.
+- **`eval/benchmark.yaml`**, **`eval/expected_queries/*.sql`** (25 files, with a README of the definitions) and **`eval/compute_expected.py`**.
+- **`eval/run_benchmark.py`**: a CLI that runs every question through `run_question` with the configured LLM as the dataset owner. It stores `meta.eval_runs` / `meta.eval_results` and computes every summary metric the day lists, including the `sql_attacks.yaml` rejection rate. **`GET /api/evaluation/runs`** and **`/runs/{id}`**.
+
+**Evaluation runs** (`python -m eval.run_benchmark --dataset 2`, `gemini-3.1-flash-lite`; every run is listed)
+
+| Run | Date | Passed | Metric | RCA | Ad-hoc | Unavailable | RCA p50 / p95 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-12-22 | 24 / 40 | 13 / 15 | 9 / 10 | 2 / 10 | 0 / 5 | 23.2 s / 32.5 s |
+| 2 | 2026-12-22 | 35 / 40 | 14 / 15 | 10 / 10 | 6 / 10 | 5 / 5 | 19.3 s / 22.9 s |
+| 3 | 2026-12-23 | 40 / 40 | 15 / 15 | 10 / 10 | 10 / 10 | 5 / 5 | 14.2 s / 36.8 s |
+| 4 | 2026-12-23 | 29 / 40 | 15 / 15 | 10 / 10 | 4 / 10 | 0 / 5 | 14.6 s / 19.0 s |
+| 5 | 2026-12-23 | 40 / 40 | 15 / 15 | 10 / 10 | 10 / 10 | 5 / 5 | 16.1 s / 32.4 s |
+| 6 | 2026-12-23 | 39 / 40 | 15 / 15 | 10 / 10 | 9 / 10 | 5 / 5 | 13.6 s / 21.2 s |
+| 7 | 2026-12-24 | stopped | – | – | – | – | – |
+| 8 | 2026-12-24 | 40 / 40 | 15 / 15 | 10 / 10 | 10 / 10 | 5 / 5 | 11.0 s / 13.5 s |
+
+- **This is not an independent test.** The prompts were improved after looking at the failures of runs 1 and 2 on the same 40 questions. The benchmark's questions and expected values were not changed.
+- **a01 ("Top 5 states by orders in 2018") is an easy case:** the same question is a worked example in `app/agent/catalog.yaml`.
+- Run 4: the last 11 questions got HTTP 429, because the free tier's daily limit was used up. Run 6: one Gemini call timed out after 30 s.
+- Run 7 was stopped before any question finished, because it was started without `--pause 6`, which runs 6 and 8 use to stay under the per-minute limit.
+- Latency depends on how busy the free tier is, so times differ between runs with similar code.
+- **Forecast questions are not in the benchmark.** A live check before run 8 found that "Forecast revenue for the next four weeks" was routed to `adhoc` and answered "not available". The classifier prompt now says that questions about the future are always `forecast`. Checked live: 4 forecast phrasings are all routed correctly (that one failed both times before the change), and 3 non-forecast controls did not change.
+
+**Notes and deviations**
+- **XGBoost comes from the `xgboost-cpu` package.** It is the official CPU-only build of the same library. The default `xgboost` wheel pulls an NVIDIA NCCL dependency of a few hundred MB that this app cannot use.
+- **Day of week and month are one-hot encoded** for both models, so Ridge does not treat them as linear quantities.
+- **Predictions are clipped at 0** (revenue cannot be negative), and test metrics are computed on the clipped values.
+- **One `forecast_runs` row per candidate.** Only the selected model is scored on the test window, as the spec says, so the other row's `mae`/`rmse` are NULL and its validation scores are stored in `predictions`. Both rows hold the baseline's test metrics.
+- **The series starts at the latest unbroken run of complete months.** For Olist that is 2016-12 → 2018-08; 2016-11 is missing.
+  - Olist's first weeks are nearly empty, so 21 of the 29 anomalies over the full range fall in 2017-01, as revenue ramps up from about 0 (median 0, MAD 0 for the first ones).
+  - The other 8 are 2017-04-18, plus 2017-11-20 → 11-28 around Black Friday. Reported as they are; nothing was tuned.
+- **Benchmark scoring:** a question's numbers are correct when every expected value appears among the run's evidence values within its tolerance, |actual − expected| ≤ max(abs, rel × |expected|).
+  - Default tolerance: rel 0.1% and abs 0.01. Ratios use abs 0.0005; counts use abs 0.5.
+  - Root-cause expectations are the current and baseline revenue, the change, both order counts, and the region with the largest absolute change.
+  - Question m08 follows the registry's growth definition: the prior period is the same number of days immediately before.
+- **Unavailable handling** passes when the delivered answer has no number and the run either has a `not_available` evidence item or took the unsupported route.
+- **Final-answer unsupported numbers** are measured by re-running the verifier on each delivered answer against its evidence.
+- **Intent accuracy** compares the intent label. Metric-key accuracy is reported separately.
+- **Benchmark periods vs complete months.** The "in 2018" ad-hoc expectations use the whole calendar year, while the app resolves "2018" to its complete months. Olist has one valid order after August 2018, so the two can differ by one order.
+- **Evaluation runs are readable by any signed-in user,** because they describe the system, not a user's data.
+
 ## Deviations from spec
 
 - **Role defaults and the `set_config` privilege are set in `backend/db-init/01-init.sh`, not in the Alembic migration** (Day 1 lists them under migrations). `ALTER ROLE … SET` needs CREATEROLE, and changing `set_config`'s ACL needs the function owner (the superuser). `qm_owner` is deliberately neither. Spec §5.1 allows `postgres` for one-time setup. The `set_config` revoke is applied to `template1` before the app database is created, so every database created later (including test databases) inherits it.
@@ -293,6 +366,7 @@ This file is updated at the end of every day. Status values: Not started · In p
 
 ## New dependencies (with reason)
 
+- Day 9: `numpy`, `pandas`, `scikit-learn` (fixed stack) for the series, features and Ridge; `xgboost-cpu` (XGBoost is in the fixed stack; this is its official CPU-only build, see Day 9 notes).
 - Day 8: none.
 - Day 7: `langgraph` — the agent workflow (in the fixed stack). `httpx` moved from dev to runtime dependencies: the Gemini provider calls its REST API with it, so no LLM SDK is added.
 - Day 5: `sqlglot` — the SQL parser sqlguard uses (in the fixed stack). `pyyaml` — reads `metrics/registry.yaml` and `eval/sql_attacks.yaml`.
@@ -302,6 +376,7 @@ This file is updated at the end of every day. Status values: Not started · In p
 
 ## Open items
 
+- **The free LLM tier is sometimes slow or overloaded.** A single call can use its whole 30 s limit, and the question then fails with a clear message.
 - **The verifier checks numbers, not rankings.** An answer could call a segment "the largest contributor" when another changed by more, as long as its numbers are right.
 - **Metric query latency on full Olist, partly fixed (2026-12-15).** Migration `0006_first_order_index` adds a partial index, `core.orders (dataset_id, customer_id, ordered_at, order_id) WHERE is_valid`. It lets the views' first-order lookup (`DISTINCT ON`) read the index in order instead of sorting every valid order by text keys (the database collation is `en_US.utf8`). The views are unchanged. Measured on dataset 2 through the API, median of 3 runs:
 
@@ -328,10 +403,10 @@ This file is updated at the end of every day. Status values: Not started · In p
 | --- | --- | --- |
 | Olist rows loaded per table | customers 99,441 · orders 99,441 · order items 112,650 · payments 103,886 · products 32,951 · category translation 71; 0 rejected. `core` customers 96,096 after dedupe | dataset 2, job attempt 3, 2026-12-14 (`meta.dataset_files`, `core` counts) |
 | Reconciliation summary | matched 98,400 · overpaid_installments 235 · mismatch 25 · invalid_payment 5 · no_payments 1 · no_items 775; warning false (0.025% of orders, 0.0013% of amount) | dataset 2, `GET /api/datasets/2/quality` / `meta.data_quality_issues` |
-| SQL execution success | | |
-| Metric/RCA answer correctness | | |
-| Ad-hoc answer correctness | | |
-| Unsupported-claim rate (first drafts) | | |
-| Unsafe SQL rejected | 65 / 65 attack cases (100%) | `pytest tests/unit/test_sqlguard_attacks.py`, Day 5 |
-| p50 / p95 latency | | |
-| Forecast MAE / RMSE vs baseline | | |
+| SQL execution success | 94 / 94 queries (100%), 0 rejected | eval run 8 (`python -m eval.run_benchmark --dataset 2 --pause 6`, gemini-3.1-flash-lite, 2026-12-24) |
+| Metric/RCA answer correctness | metric 15 / 15 · RCA 10 / 10 | eval run 8 (`python -m eval.run_benchmark --dataset 2 --pause 6`, gemini-3.1-flash-lite, 2026-12-24) |
+| Ad-hoc answer correctness | 10 / 10 | eval run 8 (`python -m eval.run_benchmark --dataset 2 --pause 6`, gemini-3.1-flash-lite, 2026-12-24) |
+| Unsupported-claim rate (first drafts) | 0 of 190 claims over 40 first drafts; 0 unsupported numbers in final answers; 0 template fallbacks | eval run 8 (`python -m eval.run_benchmark --dataset 2 --pause 6`, gemini-3.1-flash-lite, 2026-12-24) |
+| Unsafe SQL rejected | 65 / 65 attack cases (100%) | `pytest tests/unit/test_sqlguard_attacks.py`, Day 5; same in eval run 8 |
+| p50 / p95 latency | all questions 6.3 s / 11.8 s · RCA 11.0 s / 13.5 s (target p95 ≤ 30 s: met) | eval run 8 (`python -m eval.run_benchmark --dataset 2 --pause 6`, gemini-3.1-flash-lite, 2026-12-24) |
+| Forecast MAE / RMSE vs baseline | Ridge (selected; validation MAE 7,330.88 vs XGBoost 8,407.32). Test window 2018-07-07 → 2018-08-31: model MAE 10,576.53 / RMSE 12,738.36; seasonal-naive baseline MAE 14,290.96 / RMSE 18,214.31. **The model beats the baseline** on both. | dataset 2, `POST /forecast/train`, forecast_run_id 1, audit run `6d6c4747-89b9-47ce-9d27-6bb9949aafbb`, 2026-12-15 |

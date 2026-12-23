@@ -1,0 +1,1099 @@
+# QueryMind benchmark (spec 15): 40 questions against the loaded Olist dataset.
+#   15 metric lookups · 10 root-cause · 10 ad-hoc · 5 unavailable/unsupported data
+#
+# `expected.queries` name hand-written SQL in eval/expected_queries/ (reading `core`, not
+# the analytics views or the registry templates). `python -m eval.compute_expected
+# --dataset <id>` runs them and writes `expected.rows` and `expected.values` below.
+# A question's numbers are correct when every expected value appears among the run's
+# evidence values within the tolerance: |actual − expected| ≤ max(abs, rel × |expected|).
+# Olist's last complete month is 2018-08, so "last month" means 2018-08.
+# Revenue growth (m08) follows the registry definition: the prior period is the same
+# number of days immediately before the current one.
+version: 1
+dataset: olist-full
+computed_at: '2026-12-14T20:29:04+00:00'
+questions:
+- id: m01
+  category: metric
+  question: What was revenue last month?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - revenue
+    period:
+      start: '2018-08-01'
+      end: '2018-08-31'
+    queries:
+    - file: revenue_total.sql
+      params:
+        start: '2018-08-01'
+        end: '2018-08-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 848860.1
+    values:
+    - 848860.1
+- id: m02
+  category: metric
+  question: How many orders did we have in 2017?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - order_volume
+    period:
+      start: '2017-01-01'
+      end: '2017-12-31'
+    queries:
+    - file: order_count.sql
+      params:
+        start: '2017-01-01'
+        end: '2017-12-31'
+    tolerance:
+      rel: 0.0
+      abs: 0.5
+    rows:
+    - - 44379
+    values:
+    - 44379.0
+- id: m03
+  category: metric
+  question: What was the average order value in Q1 2018?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - aov
+    period:
+      start: '2018-01-01'
+      end: '2018-03-31'
+    queries:
+    - file: aov.sql
+      params:
+        start: '2018-01-01'
+        end: '2018-03-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 131.763717
+    values:
+    - 131.763717
+- id: m04
+  category: metric
+  question: How much shipping revenue did we have in May 2018?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - shipping_revenue
+    period:
+      start: '2018-05-01'
+      end: '2018-05-31'
+    queries:
+    - file: shipping_total.sql
+      params:
+        start: '2018-05-01'
+        end: '2018-05-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 152814.71
+    values:
+    - 152814.71
+- id: m05
+  category: metric
+  question: What was the cancellation rate in 2017?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - cancellation_rate
+    period:
+      start: '2017-01-01'
+      end: '2017-12-31'
+    queries:
+    - file: cancellation_rate.sql
+      params:
+        start: '2017-01-01'
+        end: '2017-12-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.0005
+    rows:
+    - - 0.016009
+    values:
+    - 0.016009
+- id: m06
+  category: metric
+  question: What was the value of cancelled orders in the first half of 2018?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - cancelled_order_value
+    period:
+      start: '2018-01-01'
+      end: '2018-06-30'
+    queries:
+    - file: cancelled_value.sql
+      params:
+        start: '2018-01-01'
+        end: '2018-06-30'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 21579.21
+    values:
+    - 21579.21
+- id: m07
+  category: metric
+  question: Show revenue by region for July 2018.
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - revenue_by_region
+    period:
+      start: '2018-07-01'
+      end: '2018-07-31'
+    queries:
+    - file: revenue_by_region.sql
+      params:
+        start: '2018-07-01'
+        end: '2018-07-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - SE
+      - 547746.46
+    - - NE
+      - 126645.73
+    - - S
+      - 116213.95
+    - - CO
+      - 60784.3
+    - - N
+      - 26653.83
+    values:
+    - 547746.46
+    - 126645.73
+    - 116213.95
+    - 60784.3
+    - 26653.83
+- id: m08
+  category: metric
+  question: What was revenue growth in March 2018?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - revenue_growth
+    period:
+      start: '2018-03-01'
+      end: '2018-03-31'
+    queries:
+    - file: revenue_growth.sql
+      params:
+        start: '2018-03-01'
+        end: '2018-03-31'
+        prior_start: '2018-01-29'
+        prior_end: '2018-02-28'
+    tolerance:
+      rel: 0.001
+      abs: 0.0005
+    rows:
+    - - 0.056001
+    values:
+    - 0.056001
+- id: m09
+  category: metric
+  question: What share of customers ordered more than once in 2017?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - repeat_customer_share
+    period:
+      start: '2017-01-01'
+      end: '2017-12-31'
+    queries:
+    - file: repeat_customer_share.sql
+      params:
+        start: '2017-01-01'
+        end: '2017-12-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.0005
+    rows:
+    - - 0.02835
+    values:
+    - 0.02835
+- id: m10
+  category: metric
+  question: Split revenue between new and returning customers for June 2018.
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - new_vs_returning_revenue
+    period:
+      start: '2018-06-01'
+      end: '2018-06-30'
+    queries:
+    - file: new_vs_returning_revenue.sql
+      params:
+        start: '2018-06-01'
+        end: '2018-06-30'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - new
+      - 834190.06
+    - - returning
+      - 29075.47
+    values:
+    - 834190.06
+    - 29075.47
+- id: m11
+  category: metric
+  question: Which product categories had the most revenue in April 2018?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - revenue_by_category
+    period:
+      start: '2018-04-01'
+      end: '2018-04-30'
+    queries:
+    - file: top_categories_revenue.sql
+      params:
+        start: '2018-04-01'
+        end: '2018-04-30'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - watches_gifts
+      - 92658.57
+    - - health_beauty
+      - 91751.04
+    - - bed_bath_table
+      - 72328.35
+    - - sports_leisure
+      - 67346.58
+    - - computers_accessories
+      - 59596.0
+    values:
+    - 92658.57
+    - 91751.04
+    - 72328.35
+    - 67346.58
+    - 59596.0
+- id: m12
+  category: metric
+  question: What was item revenue in December 2017?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - item_revenue
+    period:
+      start: '2017-12-01'
+      end: '2017-12-31'
+    queries:
+    - file: revenue_total.sql
+      params:
+        start: '2017-12-01'
+        end: '2017-12-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 742183.79
+    values:
+    - 742183.79
+- id: m13
+  category: metric
+  question: Which states had the most orders in February 2018?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - order_volume
+    period:
+      start: '2018-02-01'
+      end: '2018-02-28'
+    queries:
+    - file: top_states_orders.sql
+      params:
+        start: '2018-02-01'
+        end: '2018-02-28'
+    tolerance:
+      rel: 0.0
+      abs: 0.5
+    rows:
+    - - SP
+      - 2648
+    - - RJ
+      - 904
+    - - MG
+      - 795
+    - - RS
+      - 365
+    - - PR
+      - 337
+    values:
+    - 2648.0
+    - 904.0
+    - 795.0
+    - 365.0
+    - 337.0
+- id: m14
+  category: metric
+  question: What was the average order value for new customers in Q2 2018?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - aov
+    period:
+      start: '2018-04-01'
+      end: '2018-06-30'
+    queries:
+    - file: aov_new_customers.sql
+      params:
+        start: '2018-04-01'
+        end: '2018-06-30'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 143.660927
+    values:
+    - 143.660927
+- id: m15
+  category: metric
+  question: What was total revenue in 2017?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - revenue
+    period:
+      start: '2017-01-01'
+      end: '2017-12-31'
+    queries:
+    - file: revenue_total.sql
+      params:
+        start: '2017-01-01'
+        end: '2017-12-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 6108492.27
+    values:
+    - 6108492.27
+- id: r01
+  category: rca
+  question: Why did revenue decrease last month?
+  expected:
+    intent: rca
+    metric_keys:
+    - revenue
+    period:
+      start: '2018-08-01'
+      end: '2018-08-31'
+    baseline:
+      start: '2018-07-01'
+      end: '2018-07-31'
+    queries:
+    - file: rca_totals.sql
+      params:
+        cur_start: '2018-08-01'
+        cur_end: '2018-08-31'
+        base_start: '2018-07-01'
+        base_end: '2018-07-31'
+    - file: rca_top_region.sql
+      params:
+        cur_start: '2018-08-01'
+        cur_end: '2018-08-31'
+        base_start: '2018-07-01'
+        base_end: '2018-07-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 848860.1
+      - 878044.27
+      - -29184.17
+      - 6421
+      - 6233
+    - - NE
+      - -56356.07
+    values:
+    - 848860.1
+    - 878044.27
+    - -29184.17
+    - 6421.0
+    - 6233.0
+    - -56356.07
+- id: r02
+  category: rca
+  question: Why did revenue change in December 2017?
+  expected:
+    intent: rca
+    metric_keys:
+    - revenue
+    period:
+      start: '2017-12-01'
+      end: '2017-12-31'
+    baseline:
+      start: '2017-11-01'
+      end: '2017-11-30'
+    queries:
+    - file: rca_totals.sql
+      params:
+        cur_start: '2017-12-01'
+        cur_end: '2017-12-31'
+        base_start: '2017-11-01'
+        base_end: '2017-11-30'
+    - file: rca_top_region.sql
+      params:
+        cur_start: '2017-12-01'
+        cur_end: '2017-12-31'
+        base_start: '2017-11-01'
+        base_end: '2017-11-30'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 742183.79
+      - 1003862.14
+      - -261678.35
+      - 5620
+      - 7423
+    - - SE
+      - -161117.58
+    values:
+    - 742183.79
+    - 1003862.14
+    - -261678.35
+    - 5620.0
+    - 7423.0
+    - -161117.58
+- id: r03
+  category: rca
+  question: What drove the revenue change in July 2018?
+  expected:
+    intent: rca
+    metric_keys:
+    - revenue
+    period:
+      start: '2018-07-01'
+      end: '2018-07-31'
+    baseline:
+      start: '2018-06-01'
+      end: '2018-06-30'
+    queries:
+    - file: rca_totals.sql
+      params:
+        cur_start: '2018-07-01'
+        cur_end: '2018-07-31'
+        base_start: '2018-06-01'
+        base_end: '2018-06-30'
+    - file: rca_top_region.sql
+      params:
+        cur_start: '2018-07-01'
+        cur_end: '2018-07-31'
+        base_start: '2018-06-01'
+        base_end: '2018-06-30'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 878044.27
+      - 863265.53
+      - 14778.74
+      - 6233
+      - 6145
+    - - NE
+      - 22176.77
+    values:
+    - 878044.27
+    - 863265.53
+    - 14778.74
+    - 6233.0
+    - 6145.0
+    - 22176.77
+- id: r04
+  category: rca
+  question: Why did revenue change in June 2018?
+  expected:
+    intent: rca
+    metric_keys:
+    - revenue
+    period:
+      start: '2018-06-01'
+      end: '2018-06-30'
+    baseline:
+      start: '2018-05-01'
+      end: '2018-05-31'
+    queries:
+    - file: rca_totals.sql
+      params:
+        cur_start: '2018-06-01'
+        cur_end: '2018-06-30'
+        base_start: '2018-05-01'
+        base_end: '2018-05-31'
+    - file: rca_top_region.sql
+      params:
+        cur_start: '2018-06-01'
+        cur_end: '2018-06-30'
+        base_start: '2018-05-01'
+        base_end: '2018-05-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 863265.53
+      - 992871.75
+      - -129606.22
+      - 6145
+      - 6833
+    - - SE
+      - -114631.84
+    values:
+    - 863265.53
+    - 992871.75
+    - -129606.22
+    - 6145.0
+    - 6833.0
+    - -114631.84
+- id: r05
+  category: rca
+  question: Explain the revenue change in February 2018 compared with January 2018.
+  expected:
+    intent: rca
+    metric_keys:
+    - revenue
+    period:
+      start: '2018-02-01'
+      end: '2018-02-28'
+    baseline:
+      start: '2018-01-01'
+      end: '2018-01-31'
+    queries:
+    - file: rca_totals.sql
+      params:
+        cur_start: '2018-02-01'
+        cur_end: '2018-02-28'
+        base_start: '2018-01-01'
+        base_end: '2018-01-31'
+    - file: rca_top_region.sql
+      params:
+        cur_start: '2018-02-01'
+        cur_end: '2018-02-28'
+        base_start: '2018-01-01'
+        base_end: '2018-01-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 837895.43
+      - 945456.29
+      - -107560.86
+      - 6625
+      - 7187
+    - - SE
+      - -80298.84
+    values:
+    - 837895.43
+    - 945456.29
+    - -107560.86
+    - 6625.0
+    - 7187.0
+    - -80298.84
+- id: r06
+  category: rca
+  question: Why did revenue change in November 2017?
+  expected:
+    intent: rca
+    metric_keys:
+    - revenue
+    period:
+      start: '2017-11-01'
+      end: '2017-11-30'
+    baseline:
+      start: '2017-10-01'
+      end: '2017-10-31'
+    queries:
+    - file: rca_totals.sql
+      params:
+        cur_start: '2017-11-01'
+        cur_end: '2017-11-30'
+        base_start: '2017-10-01'
+        base_end: '2017-10-31'
+    - file: rca_top_region.sql
+      params:
+        cur_start: '2017-11-01'
+        cur_end: '2017-11-30'
+        base_start: '2017-10-01'
+        base_end: '2017-10-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 1003862.14
+      - 660179.62
+      - 343682.52
+      - 7423
+      - 4547
+    - - SE
+      - 249125.51
+    values:
+    - 1003862.14
+    - 660179.62
+    - 343682.52
+    - 7423.0
+    - 4547.0
+    - 249125.51
+- id: r07
+  category: rca
+  question: Why was revenue in March 2018 different from February 2018?
+  expected:
+    intent: rca
+    metric_keys:
+    - revenue
+    period:
+      start: '2018-03-01'
+      end: '2018-03-31'
+    baseline:
+      start: '2018-02-01'
+      end: '2018-02-28'
+    queries:
+    - file: rca_totals.sql
+      params:
+        cur_start: '2018-03-01'
+        cur_end: '2018-03-31'
+        base_start: '2018-02-01'
+        base_end: '2018-02-28'
+    - file: rca_top_region.sql
+      params:
+        cur_start: '2018-03-01'
+        cur_end: '2018-03-31'
+        base_start: '2018-02-01'
+        base_end: '2018-02-28'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 981051.06
+      - 837895.43
+      - 143155.63
+      - 7168
+      - 6625
+    - - SE
+      - 89419.76
+    values:
+    - 981051.06
+    - 837895.43
+    - 143155.63
+    - 7168.0
+    - 6625.0
+    - 89419.76
+- id: r08
+  category: rca
+  question: What explains revenue in May 2018 compared with May 2017?
+  expected:
+    intent: rca
+    metric_keys:
+    - revenue
+    period:
+      start: '2018-05-01'
+      end: '2018-05-31'
+    baseline:
+      start: '2017-05-01'
+      end: '2017-05-31'
+    queries:
+    - file: rca_totals.sql
+      params:
+        cur_start: '2018-05-01'
+        cur_end: '2018-05-31'
+        base_start: '2017-05-01'
+        base_end: '2017-05-31'
+    - file: rca_top_region.sql
+      params:
+        cur_start: '2018-05-01'
+        cur_end: '2018-05-31'
+        base_start: '2017-05-01'
+        base_end: '2017-05-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 992871.75
+      - 503159.19
+      - 489712.56
+      - 6833
+      - 3640
+    - - SE
+      - 369112.42
+    values:
+    - 992871.75
+    - 503159.19
+    - 489712.56
+    - 6833.0
+    - 3640.0
+    - 369112.42
+- id: r09
+  category: rca
+  question: Why did revenue change in September 2017?
+  expected:
+    intent: rca
+    metric_keys:
+    - revenue
+    period:
+      start: '2017-09-01'
+      end: '2017-09-30'
+    baseline:
+      start: '2017-08-01'
+      end: '2017-08-31'
+    queries:
+    - file: rca_totals.sql
+      params:
+        cur_start: '2017-09-01'
+        cur_end: '2017-09-30'
+        base_start: '2017-08-01'
+        base_end: '2017-08-31'
+    - file: rca_top_region.sql
+      params:
+        cur_start: '2017-09-01'
+        cur_end: '2017-09-30'
+        base_start: '2017-08-01'
+        base_end: '2017-08-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 621415.91
+      - 568245.79
+      - 53170.12
+      - 4227
+      - 4272
+    - - SE
+      - 45882.42
+    values:
+    - 621415.91
+    - 568245.79
+    - 53170.12
+    - 4227.0
+    - 4272.0
+    - 45882.42
+- id: r10
+  category: rca
+  question: Why did revenue change in April 2018?
+  expected:
+    intent: rca
+    metric_keys:
+    - revenue
+    period:
+      start: '2018-04-01'
+      end: '2018-04-30'
+    baseline:
+      start: '2018-03-01'
+      end: '2018-03-31'
+    queries:
+    - file: rca_totals.sql
+      params:
+        cur_start: '2018-04-01'
+        cur_end: '2018-04-30'
+        base_start: '2018-03-01'
+        base_end: '2018-03-31'
+    - file: rca_top_region.sql
+      params:
+        cur_start: '2018-04-01'
+        cur_end: '2018-04-30'
+        base_start: '2018-03-01'
+        base_end: '2018-03-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 993592.98
+      - 981051.06
+      - 12541.92
+      - 6919
+      - 7168
+    - - S
+      - 18421.34
+    values:
+    - 993592.98
+    - 981051.06
+    - 12541.92
+    - 6919.0
+    - 7168.0
+    - 18421.34
+- id: a01
+  category: adhoc
+  question: Top 5 states by orders in 2018
+  expected:
+    intent: adhoc
+    queries:
+    - file: top_states_orders.sql
+      params:
+        start: '2018-01-01'
+        end: '2018-12-31'
+    tolerance:
+      rel: 0.0
+      abs: 0.5
+    rows:
+    - - SP
+      - 23599
+    - - RJ
+      - 6516
+    - - MG
+      - 6131
+    - - RS
+      - 2764
+    - - PR
+      - 2733
+    values:
+    - 23599.0
+    - 6516.0
+    - 6131.0
+    - 2764.0
+    - 2733.0
+- id: a02
+  category: adhoc
+  question: What share of payment value did each payment type have in 2018?
+  expected:
+    intent: adhoc
+    queries:
+    - file: adhoc_payment_share.sql
+      params:
+        start: '2018-01-01'
+        end: '2018-12-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.0005
+    rows:
+    - - credit_card
+      - 0.790203
+    - - boleto
+      - 0.169038
+    - - voucher
+      - 0.021061
+    - - debit_card
+      - 0.019698
+    values:
+    - 0.790203
+    - 0.169038
+    - 0.021061
+    - 0.019698
+- id: a03
+  category: adhoc
+  question: How many items did a valid order contain on average in 2018?
+  expected:
+    intent: adhoc
+    queries:
+    - file: adhoc_items_per_order.sql
+      params:
+        start: '2018-01-01'
+        end: '2018-12-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.005
+    rows:
+    - - 1.142046
+    values:
+    - 1.142046
+- id: a04
+  category: adhoc
+  question: Which 5 product categories sold the most units in 2018?
+  expected:
+    intent: adhoc
+    queries:
+    - file: adhoc_top_categories_units.sql
+      params:
+        start: '2018-01-01'
+        end: '2018-12-31'
+    tolerance:
+      rel: 0.0
+      abs: 0.5
+    rows:
+    - - health_beauty
+      - 5924
+    - - bed_bath_table
+      - 5873
+    - - computers_accessories
+      - 4683
+    - - sports_leisure
+      - 4503
+    - - furniture_decor
+      - 4098
+    values:
+    - 5924.0
+    - 5873.0
+    - 4683.0
+    - 4503.0
+    - 4098.0
+- id: a05
+  category: adhoc
+  question: What was the average shipping charge per order in 2017?
+  expected:
+    intent: adhoc
+    queries:
+    - file: adhoc_avg_shipping_per_order.sql
+      params:
+        start: '2017-01-01'
+        end: '2017-12-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 22.129317
+    values:
+    - 22.129317
+- id: a06
+  category: adhoc
+  question: How many orders were placed in each month of Q1 2018?
+  expected:
+    intent: adhoc
+    queries:
+    - file: adhoc_monthly_orders.sql
+      params:
+        start: '2018-01-01'
+        end: '2018-03-31'
+    tolerance:
+      rel: 0.0
+      abs: 0.5
+    rows:
+    - - '2018-01-01'
+      - 7187
+    - - '2018-02-01'
+      - 6625
+    - - '2018-03-01'
+      - 7168
+    values:
+    - 7187.0
+    - 6625.0
+    - 7168.0
+- id: a07
+  category: adhoc
+  question: Which 5 states had the highest average order value in 2018, among states with at least 1000
+    orders?
+  expected:
+    intent: adhoc
+    queries:
+    - file: adhoc_top_states_aov.sql
+      params:
+        start: '2018-01-01'
+        end: '2018-12-31'
+        min_orders: 1000
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - BA
+      - 153.77502
+    - - SC
+      - 149.824254
+    - - ES
+      - 145.805659
+    - - GO
+      - 143.486743
+    - - PR
+      - 139.321738
+    values:
+    - 153.77502
+    - 149.824254
+    - 145.805659
+    - 143.486743
+    - 139.321738
+- id: a08
+  category: adhoc
+  question: What was the average number of installments per payment in 2018?
+  expected:
+    intent: adhoc
+    queries:
+    - file: adhoc_avg_installments.sql
+      params:
+        start: '2018-01-01'
+        end: '2018-12-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.005
+    rows:
+    - - 2.728935
+    values:
+    - 2.728935
+- id: a09
+  category: adhoc
+  question: How many distinct customers placed an order in 2017?
+  expected:
+    intent: adhoc
+    queries:
+    - file: adhoc_distinct_customers.sql
+      params:
+        start: '2017-01-01'
+        end: '2017-12-31'
+    tolerance:
+      rel: 0.0
+      abs: 0.5
+    rows:
+    - - 43034
+    values:
+    - 43034.0
+- id: a10
+  category: adhoc
+  question: What was the average price per unit sold in 2018?
+  expected:
+    intent: adhoc
+    queries:
+    - file: adhoc_avg_item_price.sql
+      params:
+        start: '2018-01-01'
+        end: '2018-12-31'
+    tolerance:
+      rel: 0.001
+      abs: 0.01
+    rows:
+    - - 120.079534
+    values:
+    - 120.079534
+- id: u01
+  category: unavailable
+  question: What is the refund rate?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - refund_rate_value
+    not_available: true
+- id: u02
+  category: unavailable
+  question: What share of orders had a refund in 2018?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - refund_rate_orders
+    not_available: true
+- id: u03
+  category: unavailable
+  question: What was net revenue in August 2018?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - net_revenue
+    not_available: true
+- id: u04
+  category: unavailable
+  question: Show net revenue by region for 2017.
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - net_revenue
+    not_available: true
+- id: u05
+  category: unavailable
+  question: What was the refund rate by state last month?
+  expected:
+    intent: metric_lookup
+    metric_keys:
+    - refund_rate_value
+    not_available: true
+dataset_id: 2
