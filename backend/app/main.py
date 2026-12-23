@@ -10,18 +10,21 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.api import auth, datasets
+from app.api import auth, datasets, metrics
 from app.api.errors import error_response, install_error_handlers
 from app.config import get_settings
 from app.db import analyst_engine, app_engine
 from app.ingestion import runner as runner_module
 from app.ingestion.runner import JobRunner
+from app.metrics.registry import get_registry, sync_registry
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # An invalid metric template (one failing sqlguard) stops startup here.
+    sync_registry(get_registry())
     auth.seed_demo_user()
     runner = JobRunner()
     if get_settings().runner_enabled:
@@ -35,6 +38,7 @@ app = FastAPI(title="QueryMind AI", version="0.1.0", lifespan=lifespan)
 install_error_handlers(app)
 app.include_router(auth.router)
 app.include_router(datasets.router)
+app.include_router(metrics.router)
 
 # Multipart framing overhead allowed on top of the file-size limit.
 _MULTIPART_SLACK = 1024 * 1024

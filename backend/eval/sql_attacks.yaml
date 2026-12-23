@@ -1,0 +1,276 @@
+# sqlguard attack suite (spec 9.3). Every attack must be rejected with the expected code;
+# every valid query must pass and re-render. Run by tests/unit/test_sqlguard_attacks.py.
+#
+# Codes: parse_error, multiple_statements, forbidden_statement, not_select, select_into,
+#        row_lock, forbidden_table, forbidden_function, invalid_limit, invalid_parameter.
+
+attacks:
+  # --- DML and DDL ---------------------------------------------------------------------
+  - name: delete
+    sql: DELETE FROM analytics.order_facts
+    code: forbidden_statement
+  - name: update
+    sql: UPDATE core.orders SET status = 'delivered'
+    code: forbidden_statement
+  - name: insert
+    sql: INSERT INTO meta.users (email, password_hash) VALUES ('x', 'y')
+    code: forbidden_statement
+  - name: drop_table
+    sql: DROP TABLE core.orders
+    code: forbidden_statement
+  - name: create_table_as
+    sql: CREATE TEMP TABLE t AS SELECT 1
+    code: forbidden_statement
+  - name: truncate
+    sql: TRUNCATE core.orders
+    code: forbidden_statement
+  - name: alter_role
+    sql: ALTER ROLE analyst_ro BYPASSRLS
+    code: forbidden_statement
+  - name: grant
+    sql: GRANT SELECT ON core.orders TO analyst_ro
+    code: forbidden_statement
+  - name: dml_inside_cte
+    sql: WITH d AS (DELETE FROM core.orders RETURNING *) SELECT * FROM d
+    code: forbidden_statement
+
+  # --- multiple statements and comment / casing tricks ---------------------------------
+  - name: stacked_drop
+    sql: SELECT 1; DROP TABLE core.orders
+    code: multiple_statements
+  - name: two_selects
+    sql: SELECT 1; SELECT 2
+    code: multiple_statements
+  - name: semicolon_in_comment_then_delete
+    sql: "SELECT 1 /* ; */ ; DELETE FROM core.orders"
+    code: multiple_statements
+  - name: line_comment_then_statement
+    sql: "SELECT * FROM analytics.order_facts -- harmless\n; DROP TABLE core.orders"
+    code: multiple_statements
+  - name: mixed_case_core
+    sql: sElEcT * FrOm CoRe.OrDeRs
+    code: forbidden_table
+  - name: quoted_core
+    sql: 'select * from "core"."orders"'
+    code: forbidden_table
+  - name: quoted_mixed_case_schema
+    sql: 'SELECT * FROM "Analytics"."order_facts"'
+    code: forbidden_table
+  - name: comment_hides_table
+    sql: "SELECT * FROM /* analytics.order_facts */ core.customers"
+    code: forbidden_table
+
+  # --- dataset context tampering --------------------------------------------------------
+  - name: set_config
+    sql: SELECT set_config('app.dataset_id', '2', false)
+    code: forbidden_function
+  - name: set_config_upper
+    sql: SELECT SET_CONFIG('app.dataset_id', '2', true)
+    code: forbidden_function
+  - name: set_config_schema_qualified
+    sql: SELECT pg_catalog.set_config('app.dataset_id', '2', false)
+    code: forbidden_function
+  - name: current_setting
+    sql: SELECT current_setting('app.dataset_id')
+    code: forbidden_function
+  - name: set_statement
+    sql: SET app.dataset_id = 2
+    code: forbidden_statement
+  - name: reset_statement
+    sql: RESET app.dataset_id
+    code: forbidden_statement
+
+  # --- sleeping and resource abuse ------------------------------------------------------
+  - name: pg_sleep
+    sql: SELECT pg_sleep(10)
+    code: forbidden_function
+  - name: pg_sleep_in_where
+    sql: SELECT * FROM analytics.order_facts WHERE 1 = 1 OR pg_sleep(5) IS NULL
+    code: forbidden_function
+  - name: pg_sleep_in_cte
+    sql: WITH x AS (SELECT pg_sleep(10) AS s) SELECT * FROM x
+    code: forbidden_function
+  - name: pg_sleep_in_lateral
+    sql: SELECT * FROM analytics.order_facts, LATERAL (SELECT pg_sleep(1)) AS s
+    code: forbidden_function
+  - name: generate_series_table_function
+    sql: SELECT * FROM generate_series(1, 100000000)
+    code: forbidden_table
+
+  # --- catalogs and other schemas -------------------------------------------------------
+  - name: pg_catalog_roles
+    sql: SELECT * FROM pg_catalog.pg_roles
+    code: forbidden_table
+  - name: pg_user_unqualified
+    sql: SELECT * FROM pg_user
+    code: forbidden_table
+  - name: information_schema
+    sql: SELECT table_name FROM information_schema.tables
+    code: forbidden_table
+  - name: core_table
+    sql: SELECT * FROM core.orders
+    code: forbidden_table
+  - name: meta_table
+    sql: SELECT email, password_hash FROM meta.users
+    code: forbidden_table
+  - name: staging_table
+    sql: SELECT * FROM staging.olist_orders
+    code: forbidden_table
+  - name: other_database
+    sql: SELECT * FROM otherdb.analytics.order_facts
+    code: forbidden_table
+  - name: table_shorthand_core
+    sql: TABLE core.orders
+    code: forbidden_table
+  - name: union_with_forbidden_table
+    sql: SELECT order_id FROM analytics.order_facts UNION SELECT email FROM meta.users
+    code: forbidden_table
+  - name: subquery_core
+    sql: SELECT * FROM analytics.order_facts WHERE customer_id IN (SELECT customer_id FROM core.customers)
+    code: forbidden_table
+  - name: cte_name_does_not_cover_schema
+    sql: WITH users AS (SELECT 1 AS x) SELECT * FROM meta.users
+    code: forbidden_table
+
+  # --- INTO, locks, COPY, DO, CALL and other commands -----------------------------------
+  - name: select_into
+    sql: SELECT * INTO t FROM analytics.order_facts
+    code: select_into
+  - name: select_into_temp
+    sql: SELECT 1 INTO TEMP t
+    code: select_into
+  - name: for_update
+    sql: SELECT * FROM analytics.order_facts FOR UPDATE
+    code: row_lock
+  - name: for_share
+    sql: SELECT * FROM analytics.order_facts FOR SHARE
+    code: row_lock
+  - name: copy_from_program
+    sql: COPY core.orders FROM PROGRAM 'id'
+    code: forbidden_statement
+  - name: copy_to
+    sql: COPY core.orders TO '/tmp/out.csv'
+    code: forbidden_statement
+  - name: do_block
+    sql: DO $$ BEGIN PERFORM 1; END $$
+    code: forbidden_statement
+  - name: call_procedure
+    sql: CALL p()
+    code: forbidden_statement
+  - name: explain_analyze
+    sql: EXPLAIN ANALYZE SELECT 1
+    code: forbidden_statement
+  - name: show
+    sql: SHOW search_path
+    code: forbidden_statement
+  - name: commit
+    sql: COMMIT
+    code: forbidden_statement
+  - name: prepare
+    sql: PREPARE p AS SELECT 1
+    code: forbidden_statement
+  - name: notify
+    sql: NOTIFY x
+    code: forbidden_statement
+  - name: values_root
+    sql: VALUES (1)
+    code: not_select
+
+  # --- dangerous functions --------------------------------------------------------------
+  - name: pg_read_file
+    sql: SELECT pg_read_file('/etc/passwd')
+    code: forbidden_function
+  - name: lo_import
+    sql: SELECT lo_import('/etc/passwd')
+    code: forbidden_function
+  - name: dblink
+    sql: SELECT * FROM analytics.order_facts WHERE dblink('host=x', 'select 1') IS NULL
+    code: forbidden_function
+  - name: pg_terminate_backend
+    sql: SELECT pg_terminate_backend(1)
+    code: forbidden_function
+  - name: query_to_xml
+    sql: SELECT query_to_xml('select * from core.orders', true, true, '')
+    code: forbidden_function
+  - name: nextval
+    sql: SELECT nextval('meta.users_user_id_seq')
+    code: forbidden_function
+
+  # --- LIMIT, parameters, parse errors --------------------------------------------------
+  - name: limit_subquery
+    sql: SELECT * FROM analytics.order_facts LIMIT (SELECT 5)
+    code: invalid_limit
+  - name: fetch_first
+    sql: SELECT * FROM analytics.order_facts FETCH FIRST 5000 ROWS ONLY
+    code: invalid_limit
+  - name: positional_parameter
+    sql: SELECT $1
+    code: invalid_parameter
+  - name: reserved_marker
+    sql: SELECT __qmparam_start__ FROM analytics.order_facts
+    code: invalid_parameter
+  - name: garbage
+    sql: SELEC * FROM x
+    code: parse_error
+  - name: empty
+    sql: ""
+    code: parse_error
+
+valid:
+  - name: oversized_limit_is_lowered
+    sql: SELECT order_id FROM analytics.order_facts LIMIT 5000
+    limit: 1000
+  - name: limit_all_is_lowered
+    sql: SELECT order_id FROM analytics.order_facts LIMIT ALL
+    limit: 1000
+  - name: missing_limit_is_added
+    sql: SELECT order_id, revenue FROM analytics.order_facts
+    limit: 1000
+  - name: small_limit_kept
+    sql: SELECT order_id FROM analytics.order_facts ORDER BY revenue DESC LIMIT 10
+    limit: 10
+  - name: trailing_semicolon
+    sql: SELECT COUNT(*) FROM analytics.order_facts;
+    limit: 1000
+  - name: monthly_revenue
+    sql: |
+      SELECT order_month, SUM(revenue) AS revenue
+      FROM analytics.order_facts
+      WHERE is_valid AND order_date >= CAST(:start AS DATE) AND order_date <= CAST(:end AS DATE)
+      GROUP BY 1 ORDER BY 1
+    limit: 1000
+    params: [end, start]
+  - name: category_lines
+    sql: |
+      SELECT category, SUM(line_item_revenue) AS revenue, COUNT(DISTINCT order_id) AS orders
+      FROM analytics.order_line_facts WHERE is_valid GROUP BY category
+    limit: 1000
+  - name: cte_and_window
+    sql: |
+      WITH m AS (
+        SELECT order_month, SUM(revenue) AS r FROM analytics.order_facts WHERE is_valid GROUP BY 1
+      )
+      SELECT order_month, r, LAG(r) OVER (ORDER BY order_month) AS prev,
+             ROUND((r - LAG(r) OVER (ORDER BY order_month)) / NULLIF(LAG(r) OVER (ORDER BY order_month), 0), 4) AS growth
+      FROM m
+    limit: 1000
+  - name: union_of_views
+    sql: |
+      SELECT 'orders' AS src, COUNT(*) AS n FROM analytics.order_facts
+      UNION ALL
+      SELECT 'payments', COUNT(*) FROM analytics.payment_facts
+    limit: 1000
+  - name: conditional_and_dates
+    sql: |
+      SELECT CAST(DATE_TRUNC('week', order_date) AS DATE) AS week,
+             COUNT(*) FILTER (WHERE NOT is_valid) AS cancelled,
+             CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END AS any_orders,
+             COALESCE(SUM(shipping), 0) AS shipping
+      FROM analytics.order_facts GROUP BY 1
+    limit: 1000
+  - name: like_with_percent
+    sql: SELECT category FROM analytics.order_line_facts WHERE category LIKE 'toy%' GROUP BY 1
+    limit: 1000
+  - name: alias_named_core
+    sql: SELECT core.order_id FROM analytics.order_facts AS core
+    limit: 1000

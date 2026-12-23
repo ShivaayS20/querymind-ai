@@ -1,0 +1,364 @@
+# QueryMind metric registry — the single source of truth for metric definitions (spec 7).
+#
+# Every template runs through sqlguard as analyst_ro against the analytics views, with
+# bound parameters :start and :end (dates, inclusive). `{group}` is replaced by a fixed,
+# hard-coded expression chosen by the engine ('total', a grain or a dimension column);
+# user text never reaches the SQL.
+#
+# kind:
+#   sum     the template returns (bucket, value)
+#   ratio   the template returns (bucket, num, den); the engine computes value = num / den
+#   growth  (current - prior) / prior of the base template over two equal-length periods
+#   cohort  the template returns (bucket = cohort month, n, num, den)
+# measure:
+#   resolved  the dataset's resolved revenue (net when available, otherwise item revenue)
+#   item / net / none
+# requires: capability -> allowed values. Unmet requirements → not_available, no query.
+# `category_template` is used when dimension = category (line grain, analytics.order_line_facts).
+
+version: 1
+
+templates:
+  # Revenue at line grain, resolved like analytics.order_facts.revenue: when the order's
+  # net revenue is available, the order's refunds are allocated to its lines in proportion
+  # to line item revenue.
+  resolved_revenue_by_line: &resolved_revenue_by_line |
+    WITH o AS (
+      SELECT order_id, item_revenue AS o_item, refunds AS o_refunds, net_revenue AS o_net
+      FROM analytics.order_facts
+      WHERE is_valid AND order_date >= CAST(:start AS DATE) AND order_date <= CAST(:end AS DATE)
+    )
+    SELECT {group} AS bucket,
+           SUM(CASE WHEN o.o_net IS NULL THEN l.line_item_revenue
+                    ELSE l.line_item_revenue - l.line_discount
+                         - COALESCE(o.o_refunds * l.line_item_revenue / NULLIF(o.o_item, 0), 0)
+               END) AS value
+    FROM analytics.order_line_facts AS l
+    JOIN o ON o.order_id = l.order_id
+    WHERE l.is_valid
+    GROUP BY 1 ORDER BY 1
+  resolved_revenue: &resolved_revenue |
+    SELECT {group} AS bucket, SUM(revenue) AS value
+    FROM analytics.order_facts
+    WHERE is_valid AND order_date >= CAST(:start AS DATE) AND order_date <= CAST(:end AS DATE)
+    GROUP BY 1 ORDER BY 1
+
+metrics:
+  - key: item_revenue
+    version: 1
+    display_name: Item revenue
+    description: Sum of unit price times quantity over valid orders. Excludes shipping and tax.
+    formula: "SUM(unit_price × quantity) over valid orders"
+    unit: currency
+    kind: sum
+    measure: item
+    requires: {}
+    grains: [day, week, month]
+    allowed_dimensions: [category, region, state, customer_type]
+    template: |
+      SELECT {group} AS bucket, SUM(item_revenue) AS value
+      FROM analytics.order_facts
+      WHERE is_valid AND order_date >= CAST(:start AS DATE) AND order_date <= CAST(:end AS DATE)
+      GROUP BY 1 ORDER BY 1
+    category_template: |
+      SELECT {group} AS bucket, SUM(l.line_item_revenue) AS value
+      FROM analytics.order_line_facts AS l
+      WHERE l.is_valid AND l.order_date >= CAST(:start AS DATE)
+        AND l.order_date <= CAST(:end AS DATE)
+      GROUP BY 1 ORDER BY 1
+
+  - key: net_revenue
+    version: 1
+    display_name: Net revenue
+    description: Item revenue minus discounts minus refunds. Refunds count in the original order's month.
+    formula: "item_revenue − discounts − refunds"
+    unit: currency
+    kind: sum
+    measure: net
+    requires: {refunds: [present, none], discounts: [present, none]}
+    grains: [day, week, month]
+    allowed_dimensions: [category, region, state, customer_type]
+    template: |
+      SELECT {group} AS bucket, SUM(net_revenue) AS value
+      FROM analytics.order_facts
+      WHERE is_valid AND order_date >= CAST(:start AS DATE) AND order_date <= CAST(:end AS DATE)
+      GROUP BY 1 ORDER BY 1
+    category_template: *resolved_revenue_by_line
+
+  - key: revenue
+    version: 1
+    display_name: Revenue
+    description: Net revenue when the dataset supports it, otherwise item revenue. Always labelled.
+    formula: "net_revenue if available, else item_revenue"
+    unit: currency
+    kind: sum
+    measure: resolved
+    requires: {}
+    grains: [day, week, month]
+    allowed_dimensions: [category, region, state, customer_type]
+    template: *resolved_revenue
+    category_template: *resolved_revenue_by_line
+
+  - key: shipping_revenue
+    version: 1
+    display_name: Shipping revenue
+    description: Sum of shipping amounts over valid orders. Reported separately from revenue.
+    formula: "SUM(shipping_amount) over valid orders"
+    unit: currency
+    kind: sum
+    measure: none
+    requires: {}
+    grains: [day, week, month]
+    allowed_dimensions: [category, region, state, customer_type]
+    template: |
+      SELECT {group} AS bucket, SUM(shipping) AS value
+      FROM analytics.order_facts
+      WHERE is_valid AND order_date >= CAST(:start AS DATE) AND order_date <= CAST(:end AS DATE)
+      GROUP BY 1 ORDER BY 1
+    category_template: |
+      SELECT {group} AS bucket, SUM(l.line_shipping) AS value
+      FROM analytics.order_line_facts AS l
+      WHERE l.is_valid AND l.order_date >= CAST(:start AS DATE)
+        AND l.order_date <= CAST(:end AS DATE)
+      GROUP BY 1 ORDER BY 1
+
+  - key: order_volume
+    version: 1
+    display_name: Order volume
+    description: Number of distinct valid orders. By category, an order counts in every category it contains.
+    formula: "COUNT(DISTINCT order_id) over valid orders"
+    unit: count
+    kind: sum
+    measure: none
+    requires: {}
+    grains: [day, week, month]
+    allowed_dimensions: [category, region, state, customer_type]
+    template: |
+      SELECT {group} AS bucket, COUNT(DISTINCT order_id) AS value
+      FROM analytics.order_facts
+      WHERE is_valid AND order_date >= CAST(:start AS DATE) AND order_date <= CAST(:end AS DATE)
+      GROUP BY 1 ORDER BY 1
+    category_template: |
+      SELECT {group} AS bucket, COUNT(DISTINCT l.order_id) AS value
+      FROM analytics.order_line_facts AS l
+      WHERE l.is_valid AND l.order_date >= CAST(:start AS DATE)
+        AND l.order_date <= CAST(:end AS DATE)
+      GROUP BY 1 ORDER BY 1
+
+  - key: aov
+    version: 1
+    display_name: Average order value
+    description: Revenue divided by order volume, over the same orders and period.
+    formula: "revenue ÷ order_volume"
+    unit: currency
+    kind: ratio
+    measure: resolved
+    requires: {}
+    grains: [day, week, month]
+    allowed_dimensions: [region, state, customer_type]
+    template: |
+      SELECT {group} AS bucket, SUM(revenue) AS num, COUNT(DISTINCT order_id) AS den
+      FROM analytics.order_facts
+      WHERE is_valid AND order_date >= CAST(:start AS DATE) AND order_date <= CAST(:end AS DATE)
+      GROUP BY 1 ORDER BY 1
+
+  - key: revenue_growth
+    version: 1
+    display_name: Revenue growth
+    description: Change in revenue versus the previous period of the same length, same measure.
+    formula: "(current − prior) ÷ prior"
+    unit: ratio
+    kind: growth
+    measure: resolved
+    requires: {}
+    grains: []
+    allowed_dimensions: []
+    template: *resolved_revenue
+
+  - key: revenue_by_category
+    version: 1
+    display_name: Revenue by category
+    description: Revenue grouped by product category. Segments sum to the total.
+    formula: "revenue grouped by category"
+    unit: currency
+    kind: sum
+    measure: resolved
+    fixed_dimension: category
+    requires: {}
+    grains: []
+    allowed_dimensions: [category]
+    template: *resolved_revenue
+    category_template: *resolved_revenue_by_line
+
+  - key: revenue_by_region
+    version: 1
+    display_name: Revenue by region
+    description: Revenue grouped by Brazilian macro-region (N, NE, CO, SE, S). Segments sum to the total.
+    formula: "revenue grouped by region"
+    unit: currency
+    kind: sum
+    measure: resolved
+    fixed_dimension: region
+    requires: {}
+    grains: []
+    allowed_dimensions: [region]
+    template: *resolved_revenue
+
+  - key: revenue_by_state
+    version: 1
+    display_name: Revenue by state
+    description: Revenue grouped by customer state. Segments sum to the total.
+    formula: "revenue grouped by state"
+    unit: currency
+    kind: sum
+    measure: resolved
+    fixed_dimension: state
+    requires: {}
+    grains: []
+    allowed_dimensions: [state]
+    template: *resolved_revenue
+
+  - key: new_vs_returning_revenue
+    version: 1
+    display_name: New vs returning revenue
+    description: Revenue split by whether the order is the customer's first valid order.
+    formula: "revenue grouped by is_first_order"
+    unit: currency
+    kind: sum
+    measure: resolved
+    fixed_dimension: customer_type
+    requires: {}
+    grains: []
+    allowed_dimensions: [customer_type]
+    template: *resolved_revenue
+
+  - key: refund_rate_value
+    version: 1
+    display_name: Refund rate (value)
+    description: Refunds divided by item revenue.
+    formula: "refunds ÷ item_revenue"
+    unit: ratio
+    kind: ratio
+    measure: none
+    requires: {refunds: [present]}
+    grains: [day, week, month]
+    allowed_dimensions: [region, state, customer_type]
+    template: |
+      SELECT {group} AS bucket, SUM(refunds) AS num, SUM(item_revenue) AS den
+      FROM analytics.order_facts
+      WHERE is_valid AND order_date >= CAST(:start AS DATE) AND order_date <= CAST(:end AS DATE)
+      GROUP BY 1 ORDER BY 1
+
+  - key: refund_rate_orders
+    version: 1
+    display_name: Refund rate (orders)
+    description: Orders with at least one refund divided by order volume.
+    formula: "orders with a refund ÷ order_volume"
+    unit: ratio
+    kind: ratio
+    measure: none
+    requires: {refunds: [present]}
+    grains: [day, week, month]
+    allowed_dimensions: [region, state, customer_type]
+    template: |
+      SELECT {group} AS bucket,
+             COUNT(DISTINCT order_id) FILTER (WHERE refunds > 0) AS num,
+             COUNT(DISTINCT order_id) AS den
+      FROM analytics.order_facts
+      WHERE is_valid AND order_date >= CAST(:start AS DATE) AND order_date <= CAST(:end AS DATE)
+      GROUP BY 1 ORDER BY 1
+
+  - key: cancellation_rate
+    version: 1
+    display_name: Cancellation rate
+    description: Cancelled or unavailable orders divided by all orders placed. Not a refund rate.
+    formula: "orders not valid ÷ all orders"
+    unit: ratio
+    kind: ratio
+    measure: none
+    requires: {}
+    grains: [day, week, month]
+    allowed_dimensions: [region, state, customer_type]
+    template: |
+      SELECT {group} AS bucket,
+             COUNT(*) FILTER (WHERE NOT is_valid) AS num,
+             COUNT(*) AS den
+      FROM analytics.order_facts
+      WHERE order_date >= CAST(:start AS DATE) AND order_date <= CAST(:end AS DATE)
+      GROUP BY 1 ORDER BY 1
+
+  - key: cancelled_order_value
+    version: 1
+    display_name: Cancelled order value
+    description: Item value of cancelled or unavailable orders.
+    formula: "SUM(item_revenue) over orders not valid"
+    unit: currency
+    kind: sum
+    measure: none
+    requires: {}
+    grains: [day, week, month]
+    allowed_dimensions: [region, state]
+    template: |
+      SELECT {group} AS bucket, SUM(item_revenue) AS value
+      FROM analytics.order_facts
+      WHERE NOT is_valid AND order_date >= CAST(:start AS DATE)
+        AND order_date <= CAST(:end AS DATE)
+      GROUP BY 1 ORDER BY 1
+
+  - key: repeat_customer_share
+    version: 1
+    display_name: Repeat customer share
+    description: Customers with two or more valid orders in the period divided by customers with at least one.
+    formula: "customers with ≥ 2 valid orders ÷ customers with ≥ 1"
+    unit: ratio
+    kind: ratio
+    measure: none
+    requires: {}
+    grains: []
+    allowed_dimensions: []
+    template: |
+      WITH c AS (
+        SELECT customer_id, COUNT(*) AS n
+        FROM analytics.order_facts
+        WHERE is_valid AND order_date >= CAST(:start AS DATE)
+          AND order_date <= CAST(:end AS DATE)
+        GROUP BY customer_id
+      )
+      SELECT {group} AS bucket, COUNT(*) FILTER (WHERE n >= 2) AS num, COUNT(*) AS den
+      FROM c
+      GROUP BY 1 ORDER BY 1
+
+  - key: cohort_retention
+    version: 1
+    display_name: Cohort retention
+    description: Share of customers whose first valid order fell in month M who order again in month M + n, n = 1..6.
+    formula: "customers of cohort M with a valid order in M + n ÷ cohort size"
+    unit: ratio
+    kind: cohort
+    measure: none
+    requires: {}
+    grains: []
+    allowed_dimensions: []
+    template: |
+      WITH firsts AS (
+        SELECT customer_id, order_month AS cohort
+        FROM analytics.order_facts
+        WHERE is_valid AND is_first_order
+          AND order_date >= CAST(:start AS DATE) AND order_date <= CAST(:end AS DATE)
+      ),
+      sizes AS (
+        SELECT cohort, COUNT(*) AS cohort_size FROM firsts GROUP BY cohort
+      ),
+      later AS (
+        SELECT DISTINCT f.customer_id, f.cohort,
+               (EXTRACT(YEAR FROM o.order_month) - EXTRACT(YEAR FROM f.cohort)) * 12
+                 + EXTRACT(MONTH FROM o.order_month) - EXTRACT(MONTH FROM f.cohort) AS n
+        FROM firsts AS f
+        JOIN analytics.order_facts AS o ON o.customer_id = f.customer_id
+        WHERE o.is_valid AND o.order_month > f.cohort
+      )
+      SELECT s.cohort AS bucket, l.n AS n, COUNT(l.customer_id) AS num, s.cohort_size AS den
+      FROM sizes AS s
+      LEFT JOIN later AS l ON l.cohort = s.cohort AND l.n BETWEEN 1 AND 6
+      GROUP BY s.cohort, l.n, s.cohort_size
+      ORDER BY 1, 2

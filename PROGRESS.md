@@ -8,7 +8,7 @@ This file is updated at the end of every day. Status values: Not started · In p
 | 2 | Analytics views, auth, dataset API, isolation tests | Done | 93 / 0 | See "Day 2" below |
 | 3 | Upload validation, staging load, job runner | Done | 121 / 0 | See "Day 3" below |
 | 4 | Cleaning rules, core load, reconciliation, Olist load | Done | 177 / 0 | Olist loaded 2026-12-14; see "Day 4" below |
-| 5 | sqlguard + metric registry + metrics/dashboard API | Not started | | |
+| 5 | sqlguard + metric registry + metrics/dashboard API | Done | 309 / 0 | See "Day 5" below |
 | 6 | Root-cause analysis engine | Not started | | |
 | 7 | LLM layer, question understanding, LangGraph, audit | Not started | | |
 | 8 | Ad-hoc Text-to-SQL, evidence, verifier, /ask | Not started | | |
@@ -94,6 +94,43 @@ This file is updated at the end of every day. Status values: Not started · In p
 - **Job ownership:** `load_core` marks the job `succeeded` inside its own transaction, and rolls back if the job is no longer running under the same attempt.
 - **Planner statistics (found on the real Olist load, 2026-12-14):** right after `COPY`, the staging tables had no statistics. PostgreSQL estimated 1 row and chose a nested loop for the `key_conflicts` check. That one UPDATE on 99,441 customers ran for over 3 minutes without finishing; the same query with statistics is a hash join. Fix: migration `0005_analyze_function` adds `meta.analyze_ingestion_tables()`, a `SECURITY DEFINER` function owned by `qm_owner`. It takes no arguments and runs `ANALYZE` on the fixed list of 6 staging and 6 core tables. EXECUTE is granted only to `app_rw`. Ingestion calls it at the end of `load_staging` and after the core inserts in `load_core` (same transaction, so the new rows are counted). After the fix, the staging load took 13 s and validation 4 s. Tested in `test_analyze_function.py` (3 tests: `app_rw` may call it; `analyst_ro` may not; no PUBLIC grant).
 
+## Day 5 — sqlguard, metric registry, metrics and dashboard API (2026-12-13)
+
+**Checklist**
+- [x] The attack suite passes 100%: `eval/sql_attacks.yaml` has **65 attacks, all rejected with the expected code**, and 12 valid queries that pass and re-render to a stable form (`tests/unit/test_sqlguard_attacks.py`, 82 tests).
+- [x] Every metric matches the fixtures (`test_metrics.py`, 27 tests): all 17 §7.2 metrics on dataset A (Olist-like) and B (refunds/discounts present). Covers series by day/week/month with gaps filled, breakdowns that sum to the total, cohorts, growth vs the same-length prior period, `not_available` with no query run, revenue labels and caveat, `partial_period`, every template passing sqlguard, an invalid template failing the load, and the SHA-256 sync to `meta.metric_definitions`.
+- [x] Executor (`test_executor.py`, 10 tests): `pg_sleep` times out in the database (test-only bypass of the function allow-list); truncation; one `audit_queries` row for every success, rejection, failure and timeout; the preview has at most 20 rows and no `order_id` / `customer_id`; RLS binding per call; no dataset context left on a pooled connection.
+- [x] Dashboard and metrics API (`test_dashboard_api.py`, 13 tests): KPI values for Feb 2018 vs the 28 days before match the fixture; measure labels present (`item revenue` / `Item AOV` on A, `net revenue` / `Net AOV` on B); errors use the shared shape; another user gets 404.
+- [x] `pytest -q` → **306 passed, 0 failed** at the end of Day 5 code, **309 passed, 0 failed** after the statistics fix. `ruff check .` and `ruff format --check .` clean.
+- [x] **The Olist dashboard returns item revenue with its caveat** (real Olist, dataset 2, 2026-12-14):
+  - `GET /dashboard?start=2017-01-01&end=2017-12-31` returned 200:
+    - revenue **6,108,492.27**, labelled `item revenue`, with the spec's refunds/discounts caveat. Recomputed directly from `core` (Σ unit_price × quantity over valid 2017 orders) = 6,108,492.27, an exact match;
+    - order volume **44,379**: all valid 2017 orders, including 4 with no items, which is why a direct item join counts 44,375;
+    - `Item AOV` 137.64;
+    - status `ok`; the previous period (2016-01-02 → 2016-12-31) is `partial_period`, with its incomplete months named in a caveat;
+    - the 12-month series, the top-10 categories (`bed_bath_table` first) and 5 regions (SE first) were all returned.
+  - `GET /metrics/refund_rate_value` → `status: not_available`, `value: null`, missing "refunds data is unknown in this dataset (needs present)".
+  - The dashboard took 8.9 s end to end: 9 queries, each 0.5–2.0 s (see Open items).
+- Earlier check on the small Olist-format fixture dataset (id 1):
+  - `GET /dashboard` (default period 2018-01-10 → 2018-02-12) returned revenue 230.0 labelled `item revenue`, 2 orders and `Item AOV` 115.0. Caveats: the spec's refunds/discounts caveat and "incomplete months: 2018-02".
+  - `GET /metrics/refund_rate_value` returned `status: not_available`, `value: null`, missing "refunds data is unknown in this dataset (needs present)".
+  - On startup the registry synced 17 active rows to `meta.metric_definitions`.
+
+**Notes and deviations**
+- **`BEGIN READ ONLY`:** psycopg opens the transaction implicitly, and `SET TRANSACTION READ ONLY` is its first statement. That has the same effect as `BEGIN READ ONLY`. Queries run with `prepare=True`, which uses the extended protocol (one statement only, bound parameters). The transaction always ends with `ROLLBACK`.
+- **Truncation:** sqlguard caps `LIMIT` at 1,000, so fetching 1,001 rows only shows truncation for SQL that has a higher limit. `truncated` is therefore true when more than 1,000 rows are fetched, **or** when the LIMIT that sqlguard added or lowered was reached. A query with an explicit `LIMIT 1000` that returns 1,000 rows is not marked truncated.
+- **Oversized LIMIT:** per §9.3 step 6, it is lowered to 1,000, not rejected. So it is in the suite's `valid` list. `LIMIT (subquery)` and `FETCH FIRST` are rejected (`invalid_limit`).
+- **Parameters:** templates use `:start` / `:end`, which are rendered as psycopg `%(name)s` placeholders. Positional `$1` is rejected. Literal `%` is escaped.
+- **Stricter than the spec:**
+  - Table functions in `FROM` (for example `generate_series`) are rejected as `forbidden_table`.
+  - Schema-qualified functions (for example `pg_catalog.lower`) are rejected.
+  - A quoted mixed-case schema such as `"Analytics"` is not the `analytics` schema and is rejected.
+- **Registry shape:** besides the spec fields, each metric has `kind` (sum / ratio / growth / cohort), `measure`, `grains` and, for category breakdowns, a `category_template` on `analytics.order_line_facts`. With net revenue, an order's refunds are allocated to its lines in proportion to line item revenue, so category segments sum to the total (checked on dataset B: electronics 240 + toys 100 = 340). Ratios and growth are computed in Python from the numerator and denominator the SQL returns.
+- **Week buckets** start on Monday (`date_trunc('week')`). Missing day/week/month buckets are returned as 0 for sums and `null` for ratios.
+- **Cohort retention:** the cohorts are customers whose first valid order falls in the requested period. Repeat orders are counted from all valid orders of the dataset, for n = 1…6.
+- **Audit:** each metrics or dashboard request creates one minimal `audit_runs` row (`route = 'api'`, finished as succeeded or failed), and every query is written to `audit_queries` with `origin = 'template'`. Audit writes use `app_rw` in their own transactions.
+- **JSON numbers:** the engine works in exact `Decimal`. The API returns JSON numbers; counts stay integers.
+
 ## Deviations from spec
 
 - **Role defaults and the `set_config` privilege are set in `backend/db-init/01-init.sh`, not in the Alembic migration** (Day 1 lists them under migrations). `ALTER ROLE … SET` needs CREATEROLE, and changing `set_config`'s ACL needs the function owner (the superuser). `qm_owner` is deliberately neither. Spec §5.1 allows `postgres` for one-time setup. The `set_config` revoke is applied to `template1` before the app database is created, so every database created later (including test databases) inherits it.
@@ -103,12 +140,14 @@ This file is updated at the end of every day. Status values: Not started · In p
 
 ## New dependencies (with reason)
 
+- Day 5: `sqlglot` — the SQL parser sqlguard uses (in the fixed stack). `pyyaml` — reads `metrics/registry.yaml` and `eval/sql_attacks.yaml`.
 - Day 3: `python-multipart` — FastAPI needs it for multipart uploads. `openpyxl` — XLSX uploads (in the fixed stack).
 - Day 2: `pyjwt` — JWT signing and verification (named in the Day 2 plan). Password hashing uses stdlib `hashlib.scrypt`.
 - Day 1 baseline as listed in the Day 1 plan: fastapi, uvicorn[standard], pydantic-settings, sqlalchemy, psycopg[binary], alembic, pytest, httpx, ruff. Pinned in `backend/pyproject.toml`.
 
 ## Open items
 
+- **Metric query latency on full Olist:** the dashboard takes 8.9 s (9 queries of 0.5–2.0 s each), because the views aggregate the whole dataset in every query.
 - The local `.env` was generated locally with random passwords. Keep it, or replace the values **before** wiping `pgdata`, because roles are only created on the first start of an empty volume.
 
 ## Measured results (fill only from real runs)
@@ -121,6 +160,6 @@ This file is updated at the end of every day. Status values: Not started · In p
 | Metric/RCA answer correctness | | |
 | Ad-hoc answer correctness | | |
 | Unsupported-claim rate (first drafts) | | |
-| Unsafe SQL rejected | | |
+| Unsafe SQL rejected | 65 / 65 attack cases (100%) | `pytest tests/unit/test_sqlguard_attacks.py`, Day 5 |
 | p50 / p95 latency | | |
 | Forecast MAE / RMSE vs baseline | | |
