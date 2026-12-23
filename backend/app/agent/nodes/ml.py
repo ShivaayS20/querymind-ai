@@ -20,7 +20,7 @@ FORECAST_CAVEAT = (
     "patterns continue."
 )
 NO_FORECAST = (
-    "No forecast has been trained for this dataset yet. Train one first "
+    "No forecast has been trained for this dataset yet. Train one on the Predictive page "
     "(POST /forecast/train), then ask again."
 )
 

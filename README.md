@@ -1,26 +1,208 @@
 # QueryMind AI
 
-QueryMind AI explains **why** a business metric changed. You upload business data, such as the Olist e-commerce dataset, and ask a question like *"Why did revenue decrease last month?"*. QueryMind resolves the question into exact metrics and periods, runs deterministic read-only SQL, splits the change into ranked contributing factors, and returns an answer in which every number is checked against the logged query results.
+QueryMind AI explains **why** a business metric changed. You upload business data, such as the Olist e-commerce dataset, and ask a question like *"Why did revenue decrease last month?"*. QueryMind then:
 
-The full specification is in [docs/QUERYMIND_PROJECT.md](docs/QUERYMIND_PROJECT.md), and build status is tracked in [PROGRESS.md](PROGRESS.md).
+1. resolves the question into exact metrics and periods;
+2. runs deterministic, read-only SQL against PostgreSQL;
+3. splits the change into ranked contributing factors;
+4. returns an answer in which every number is checked against the logged query results.
 
-## Start it (Windows, PowerShell)
+**The core rule:** the LLM understands the question and writes the explanation, but it never produces a number. Every figure comes from an executed and audited query, or from an evaluated model run.
 
-Requirements: Docker Desktop.
+This is a portfolio project built from a written specification ([docs/QUERYMIND_PROJECT.md](docs/QUERYMIND_PROJECT.md)). It is **not production software**; see [Known limitations](#known-limitations). Build notes are in [PROGRESS.md](PROGRESS.md).
 
-```powershell
-copy .env.example .env    # then replace every "change-me" value
-docker compose up -d --build
-curl http://localhost:8000/api/health
+![AI Analyst: why did revenue decrease last month?](docs/demo/analyst-answer-live.jpg)
+
+![Dashboard: daily revenue with unusual days marked around Black Friday 2017](docs/demo/dashboard-anomalies.jpg)
+
+More screenshots are in the [demo walkthrough](docs/demo.md).
+
+## Architecture
+
+```
+React SPA ──REST/JSON──► FastAPI (one process)
+                          ├─ api/          routes, auth, request/response schemas
+                          ├─ ingestion/    upload, Olist profile, validation, job runner
+                          ├─ metrics/      registry (YAML) → parameterised SQL templates
+                          ├─ sqlguard/     sqlglot validator + read-only executor
+                          ├─ rca/          bridge, contributions, ranking, drill-down, history
+                          ├─ agent/        LangGraph graph, nodes, prompts, evidence, verifier
+                          ├─ llm/          provider interface, real provider, fake provider
+                          ├─ ml/           forecasting, anomaly detection, evaluation
+                          └─ audit/        run / step / query logging
+                               │ app_rw (writes)          │ analyst_ro (read-only)
+                               ▼                          ▼
+                     PostgreSQL 16:  staging → core (forced RLS) → analytics views │ meta
+                                                                External LLM API ◄─ llm/
 ```
 
-On first start, the database container creates the roles `qm_owner`, `app_rw` and `analyst_ro` and the `querymind` database. The API container then runs `alembic upgrade head` as `qm_owner` before it starts serving.
+- Only `sqlguard/` executes analytical SQL. Metric templates, root-cause queries and ad-hoc queries all go through it, as the read-only role `analyst_ro`.
+- Row-level security on `core` isolates datasets. The dataset id is set by the server from the authenticated request, never by the LLM.
+- The frontend never computes metrics. It renders the API's values and evidence.
 
-## Run the checks
+Docker Compose runs three services:
+
+| Service | What it runs | Port |
+| --- | --- | --- |
+| `db` | PostgreSQL 16 | 5432 |
+| `api` | FastAPI | 8000 |
+| `web` | the React build behind nginx, which proxies `/api` to the API | 5173 |
+
+## Setup on Windows
+
+You need Docker Desktop (with the WSL 2 backend) and Git.
+
+1. **Clone the repository and create `.env`.**
+
+   ```powershell
+   git clone https://github.com/ShivaayS20/querymind-ai.git
+   cd querymind-ai
+   copy .env.example .env
+   ```
+
+   Replace every `change-me` value in `.env`. That covers the database role passwords, `JWT_SECRET`, and the demo user's `DEMO_PASSWORD`.
+
+   The LLM settings are needed only for the AI Analyst:
+   - `LLM_PROVIDER=gemini`
+   - `LLM_MODEL` (`gemini-3.1-flash-lite` was used for the recorded results)
+   - `LLM_API_KEY`: a free key from Google AI Studio.
+
+   Without them, the `/ask` endpoint returns 503, and every other page still works.
+
+2. **Start the stack.**
+
+   ```powershell
+   docker compose up -d --build
+   ```
+
+   On first start, the `db` container creates the roles `qm_owner`, `app_rw` and `analyst_ro`. The `api` container runs `alembic upgrade head` and seeds the demo user.
+
+3. **Open http://localhost:5173** and sign in with `DEMO_EMAIL` / `DEMO_PASSWORD` from `.env`.
+
+4. **Get the data.** Download the [Olist Brazilian E-Commerce dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) from Kaggle. Put these six CSVs in `data/olist/`, which is git-ignored:
+   - `olist_customers_dataset.csv`
+   - `olist_orders_dataset.csv`
+   - `olist_order_items_dataset.csv`
+   - `olist_order_payments_dataset.csv`
+   - `olist_products_dataset.csv`
+   - `product_category_name_translation.csv`
+
+   Upload them on the **Datasets** page. The dataset moves through `validating → loading → ready`.
+
+For a local Python environment instead of the container, create `backend\.venv`, run `pip install -e ".[dev]"`, and set the connection URLs in `.env` to `localhost`.
+
+## Pages
+
+| Page | What it shows |
+| --- | --- |
+| Dashboard | KPI tiles (labelled with the measure used) and comparisons with the previous period. Revenue by day, week or month, with anomaly markers. Orders, AOV, top categories and regions. |
+| Datasets | Multi-file upload. Status and job stage, polled every 2 s. Coverage, complete months, capabilities, files, the quality report and reconciliation. Retry. |
+| AI Analyst | Questions and conversations. The answer comes first, then the key figures and charts, then the evidence (value, period, source query). SQL and execution details are folded away below. |
+| Root Cause | Month pickers with complete months marked. Total change, volume effect and AOV effect, the revenue bridge, contribution tables per dimension, the drill-down and the historical context. |
+| Predictive | The test window (actual vs. predicted vs. baseline), then the future forecast. A table of model and baseline MAE/RMSE, the candidates, and the anomaly list. |
+| Audit & Evaluation | Run history with filters, and run detail (steps, SQL, validation, latency). Benchmark runs and per-question results. |
+
+## Tests
 
 ```powershell
 docker compose exec api ruff check .
 docker compose exec api pytest -q
+docker compose exec api pytest -q --cov=app
 ```
 
-The tests create a throwaway database for each run, migrate it, and drop it afterwards.
+```powershell
+cd frontend
+npm ci
+npm run typecheck
+npm run build
+npm test
+```
+
+- The backend tests create a throwaway database for each run, migrate it, use small synthetic datasets with hand-calculated values, and drop the database afterwards. They never need the Olist data or an LLM key; the agent tests use a scripted fake LLM.
+- The frontend tests render every page against a mocked API client and check the display text helpers.
+- CI (`.github/workflows/ci.yml`) runs Ruff and Pytest against a PostgreSQL 16 service, then the frontend type check, build and smoke tests.
+
+## Benchmark
+
+`backend/eval/benchmark.yaml` has 40 questions: 15 metric lookups, 10 root-cause, 10 ad-hoc and 5 about unavailable data. The expected values were computed independently, with 25 hand-written SQL files over the `core` tables (`backend/eval/expected_queries/`). To run the benchmark against a loaded Olist dataset with the configured LLM:
+
+```powershell
+docker compose exec api python -m eval.run_benchmark --dataset 2 --pause 6 --git-commit (git rev-parse --short HEAD)
+```
+
+`--pause 6` waits between questions to stay under the free tier's per-minute limit; the wait is not counted in the latency. The results appear on the Audit & Evaluation page.
+
+## Design decisions
+
+Short records, with where each one lives in the code, are in [docs/decisions.md](docs/decisions.md).
+
+| # | Decision | Reason |
+| --- | --- | --- |
+| D1 | **Hybrid query generation.** Metric and root-cause questions use registry SQL templates; the LLM only picks the metric, periods and dimensions. Free-form LLM SQL is only for ad-hoc questions. | The headline feature must not depend on unreliable free-form SQL. |
+| D2 | **"Revenue" means net revenue when the data supports it, item revenue otherwise.** The measure used is always labelled. | Revenue is consistent everywhere, and missing refunds are never treated as zero. |
+| D3 | **"Last month" means the last complete month in the dataset.** | Olist is historical, and its edge months are nearly empty. |
+| D4 | **Modular monolith:** one FastAPI process, one PostgreSQL database, one React app. | One developer maintains it. |
+| D5 | **Ingestion runs as jobs stored in PostgreSQL.** | Jobs survive restarts and can be retried, with no extra infrastructure. |
+| D6 | **The database enforces isolation and permissions** (roles, owner-rights views, forced RLS). | SQL safety holds even if the application validator fails. |
+| D7 | **Code computes every percentage and share before the LLM sees anything.** | The verifier can check each number by exact match. |
+
+## Metric definitions
+
+All metrics are calculated over valid orders, dated by `ordered_at`, in the dataset currency.
+
+| Metric | Definition | Requires |
+| --- | --- | --- |
+| `item_revenue` | Σ(unit_price × quantity). Excludes shipping and tax. | — |
+| `net_revenue` | item_revenue − discounts − refunds | refunds and discounts known |
+| `revenue` | `net_revenue` if available, otherwise `item_revenue`, always labelled | — |
+| `shipping_revenue` | Σ shipping_amount, reported separately | — |
+| `order_volume` | COUNT(DISTINCT order_id) | — |
+| `aov` | revenue ÷ order_volume ("Item AOV" when item revenue is used) | — |
+| `revenue_growth` | (current − prior) ÷ prior, same measure in both periods | — |
+| `revenue_by_category` / `_region` / `_state` | Revenue by dimension; the segments sum to the total | — |
+| `new_vs_returning_revenue` | Revenue split by the customer's first order | — |
+| `refund_rate_value` | refunds ÷ item_revenue | refunds present |
+| `refund_rate_orders` | Orders with a refund ÷ order_volume | refunds present |
+| `cancellation_rate` | Cancelled or unavailable orders ÷ all orders placed | — |
+| `cancelled_order_value` | Item value of cancelled or unavailable orders | — |
+| `repeat_customer_share` | Customers with ≥ 2 valid orders ÷ customers with ≥ 1 | — |
+| `cohort_retention` | Share of a first-order cohort ordering again in months 1–6 | — |
+
+On Olist, refunds, discounts and tax are not recorded, so their capabilities are `unknown`. `revenue` is therefore **item revenue**, and every answer carries the caveat. Refund metrics answer "not available".
+
+## Measured results
+
+These numbers come only from recorded runs on the full Olist dataset (dataset 2), as logged in [PROGRESS.md](PROGRESS.md). The benchmark rows are reported as they came out.
+
+| Measure | Result | Source |
+| --- | --- | --- |
+| Olist rows loaded | customers 99,441 · orders 99,441 · order items 112,650 · payments 103,886 · products 32,951 · category translation 71; 0 rejected. 96,096 `core` customers after deduplication by `customer_unique_id` | dataset 2, job attempt 3, 2026-12-14 |
+| Reconciliation | matched 98,400 · overpaid_installments 235 · mismatch 25 · invalid_payment 5 · no_payments 1 · no_items 775; dataset warning false | `GET /api/datasets/2/quality` |
+| Unsafe SQL rejected | 65 of 65 attack cases (100%) | `tests/unit/test_sqlguard_attacks.py`; `eval.run_benchmark.attack_rejection()` |
+| Cross-dataset isolation | 0 rows from another dataset in the isolation and RLS tests | `tests/integration/test_isolation.py`, `test_rls.py` |
+| Forecast (test window 2018-07-07 → 2018-08-31) | Ridge selected (validation MAE 7,330.88 vs. XGBoost 8,407.32). Test MAE 10,576.53 / RMSE 12,738.36 vs. seasonal-naive baseline MAE 14,290.96 / RMSE 18,214.31. **The model beats the baseline on both.** | forecast_run_id 1, audit run `6d6c4747-89b9-47ce-9d27-6bb9949aafbb` |
+| RCA, Aug 2018 vs Jul 2018 | R$ 878,044.27 → R$ 848,860.10 (−R$ 29,184.17). Volume effect +R$ 25,668.66, AOV effect −R$ 54,852.83. Largest contributor: region NE, −R$ 56,356.07 | `POST /api/datasets/2/rca`, also matched by the benchmark's hand-written SQL |
+| Backend tests | 545 passed, 0 failed | `pytest -q`, 2026-12-24 |
+| Line coverage | metrics 93% · rca 94% · sqlguard 99% · ingestion 93% · ml 99% · agent/verify 98% (all of `app/`: 95%) | `pytest -q --cov=app`, 2026-12-24 |
+| Frontend | type check clean, build passes, 19 of 19 tests pass | `npm ci`, `npm run typecheck`, `npm run build`, `npm test`, 2026-12-24 |
+| Benchmark (40 questions) | latest complete run (run 8): **40 / 40** · earlier runs: 24, 35, 40, 29 (the last 11 hit the free tier's daily limit), 40, 39; run 7 was stopped before any question finished. The prompts were improved on these same questions, so this is not an independent test | eval runs 1–8, `gemini-3.1-flash-lite`, 2026-12-22 to 2026-12-24 |
+| SQL execution success | 94 / 94 (100%); 100% in every run | eval run 8 |
+| Numeric correctness | metric 15 / 15 · root cause 10 / 10 · ad-hoc 10 / 10 | eval run 8 |
+| Unsupported claims | 0 of 190 first-draft claims (run 5: 9 of 196); **0** in final answers in every run | eval runs 5, 8 |
+| Unavailable-data questions | 5 / 5 | eval run 8 |
+| Latency p50 / p95 | root cause 11.0 s / **13.5 s** (target p95 ≤ 30 s: met; run 5 missed it with 32.4 s) · all questions 6.3 s / 11.8 s | eval runs 5, 8 |
+
+The same 40 questions were used to find and fix problems between the runs, so the score is **not an independent test**. One of them, "Top 5 states by orders in 2018", is also a worked example in the SQL prompt (`backend/app/agent/catalog.yaml`), which makes it an easy case.
+
+## Known limitations
+
+- **Benchmark periods.** "In 2018" resolves to complete months (January–August, decision D3); some expected queries use the whole calendar year, which differs by one order.
+- **Free-tier LLM limits.** Gemini's free tier allowed 500 requests per day for this model, plus a per-minute limit. Above that, questions fail with a clear message or fall back to a template answer. Slow calls are retried within a 30 s limit.
+- **Speed depends on the model service.** The SQL for a root-cause answer takes about 4–7 s; the rest is waiting for the model. When the free tier is slow, answers can take over 30 s or fail with a clear message.
+- **The verifier checks numbers, citations and causal words, not rankings.** A sentence can call something "the largest contributor" with a correct number and still be loosely worded.
+- **One data profile.** Ingestion understands the Olist schema (`olist_v1`) only.
+- **Olist has no refunds, discounts or tax,** so net revenue and refund metrics are never available on it.
+- **Query speed.** The analytics views aggregate the whole dataset on each query. On full Olist, a root-cause analysis takes about 4.5–6 s (measured 4.66–5.98 s) and the dashboard about 5.5–7.5 s (measured 5.64 s and 7.45 s). See PROGRESS, "Open items".
+- **Forecasting is a daily-revenue model only.** Ridge and XGBoost with lag features at least 28 days back, a 28-day horizon, retrained on demand. There are no prediction intervals.
+- **The free Gemini tier** may use prompts to improve Google's models. Questions and schema context are sent to it; query results are summarised as evidence values.
+- **Security is designed in but not hardened for the internet.** It includes database roles, RLS, a SQL validator, JWT auth and audit logs. There is no rate limiting, password reset, HTTPS termination or multi-user administration.

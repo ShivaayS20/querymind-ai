@@ -13,7 +13,7 @@ This file is updated at the end of every day. Status values: Not started · In p
 | 7 | LLM layer, question understanding, LangGraph, audit | Done | 409 / 0 | See "Day 7" below |
 | 8 | Ad-hoc Text-to-SQL, evidence, verifier, /ask | Done | 448 / 0 | See "Day 8" below |
 | 9 | Forecasting, anomalies, benchmark and evaluation | Done | 545 / 0 | See "Day 9" below |
-| 10 | React frontend, demo checklist, README, Definition of Done | Not started | | |
+| 10 | React frontend, demo checklist, README, Definition of Done | Done | 545 / 0 backend · 19 / 0 frontend | See "Day 10" below |
 
 ## Day 1 — Foundation (2026-12-13)
 
@@ -357,15 +357,147 @@ This file is updated at the end of every day. Status values: Not started · In p
 - **Benchmark periods vs complete months.** The "in 2018" ad-hoc expectations use the whole calendar year, while the app resolves "2018" to its complete months. Olist has one valid order after August 2018, so the two can differ by one order.
 - **Evaluation runs are readable by any signed-in user,** because they describe the system, not a user's data.
 
+## Day 10 — React frontend, demo, README, Definition of Done (2026-12-16)
+
+**Checklist**
+- [x] **All pages work against the real API.** All 7 pages were walked in the browser on dataset 2 (http://localhost:5173 through nginx):
+  - Dashboard: KPI tiles, revenue, orders, AOV, categories and regions, with anomaly markers on the Black Friday 2017 spike.
+  - Datasets: list, detail, files, quality report and reconciliation.
+  - AI Analyst: stored conversations, findings, evidence chips → source query → SQL panel, RCA charts built from the evidence. A new question shows the API's 503, because no key is set.
+  - Root Cause: 2018-08 vs 2018-07 matches the Day 6 figures. Bridge R$ 878,044.27 → 848,860.10, NE −56,356.07, drill-down triggered.
+  - Predictive: matches forecast_run_id 1.
+  - Audit & Evaluation: filters, paging and run detail with 12 steps and 7 queries.
+  - Login: rendered. The session used a server-minted token.
+- [x] **The §16 demo checklist passes:** 16 of 16 on 2026-12-23, in one session from an empty database. The table and screenshots are in `docs/demo.md`.
+- [x] **The README contains only measured numbers.** Each has its source.
+- [x] **The DoD review is recorded** (below).
+- [x] **Tests:**
+  - Backend: `pytest -q --cov=app` → **545 passed, 0 failed** (2026-12-24). Line coverage: metrics 93%, rca 94%, sqlguard 99%, ingestion 93%, ml 99%, agent/verify 98%; all of `app/` 95%.
+  - Frontend: `npm ci`, `npm run typecheck` (clean), `npm run build` (passes) and `npm test` → **19 passed, 0 failed** (2026-12-24).
+
+**What was built**
+- **`frontend/`:** Vite + React 19 + TypeScript (strict, `noUncheckedIndexedAccess`), with react-plotly.js on `plotly.js-dist-min`. There is no UI kit, router or state library; there is one stylesheet, `src/styles.css`.
+  - `src/api/client.ts`: a typed `fetch` wrapper with the JWT from `localStorage`, the API's `{error: {code, message, details}}` shape as `ApiError`, and logout on 401.
+  - `src/api/types.ts`: types that mirror every response used, checked against the backend code.
+  - `src/App.tsx`: top nav, hash-based pages, and a dataset selector that lists only `ready` datasets.
+  - `src/pages/`: Login, Dashboard, Datasets, Analyst, RootCause, Predictive and Audit.
+  - `src/components/`: `Plot.tsx`, where every chart shows its title plus the measure label and period, `Charts.tsx` (bridge waterfall and diverging contribution bars), `AnswerView.tsx` (findings, evidence chips, SQL panel, evidence-driven charts), formatting and status helpers.
+  - `src/test/`: fixtures and the page smoke tests.
+- **`frontend/Dockerfile`** (node:22-alpine build → nginx:alpine) and **`nginx.conf`**: SPA fallback, with `/api` proxied to `api:8000`, a 300 s read timeout, and a 200 MB body limit to match the API's upload limit.
+- **The `web` compose service** on `${WEB_PORT:-5173}`. `WEB_PORT` was added to `.env.example`.
+- **The CI `frontend` job:** `npm ci`, type check, build and smoke tests.
+- **`README.md`** (rewritten), **`docs/decisions.md`** (D1–D7 plus the deviations), and **`docs/demo.md`**, with screenshots in `docs/demo/`.
+
+**Notes and deviations**
+- **Hash routing** (`#/dashboard` …) instead of a router library, in line with "no extra libraries".
+- **No recomputation in the browser.**
+  - The bridge's last bar is R₁ from the API, not a sum computed in the browser.
+  - On the Analyst page, the RCA charts are read from the evidence items: the bridge labels and each segment's "revenue change" item.
+  - Formatting adds the currency and percent signs only.
+- **Anomaly markers are drawn on the daily grain only,** because the detector is daily.
+- **Evidence chips expand inline under the finding.** A popup ran off the screen edge on narrow windows.
+- **`.npmrc` sets `legacy-peer-deps`.** react-plotly.js declares the full `plotly.js` as a peer dependency, but the app uses the prebuilt `plotly.js-dist-min`. Without the setting, `npm ci` requires installing `plotly.js` as well.
+- **The production bundle is one 4.9 MB file** (1.5 MB gzipped), almost all of it Plotly. The chunk-size warning limit is raised to match.
+- **Fixed during the walkthrough:**
+  - duplicate React keys for the two `no_items` reconciliation rows;
+  - the Audit route filter was missing `api` and `agent`.
+
+**Live LLM run (2026-12-22)**
+- **Model: `gemini-3.1-flash-lite`.** `gemini-2.5-flash` returns 404 ("no longer available to new users"). `gemini-3.5-flash`, `3.5-flash-lite` and `3.8-flash` returned 503 "high demand" during testing. `.env` and `.env.example` were updated.
+- **Bug found and fixed: the classifier dropped periods.**
+  - With the schema as it was, the model left out every optional field. Every intent came back with `periods.current = null`, so "March 2018" was answered for the last complete month (2018-08). It also filled `metric_keys` up to its limit of 5, which sent "Why did revenue decrease last month?" to `unsupported`.
+  - Fix in `app/llm/base.py` (`json_schema`): every property is now listed as required in the schema sent to the model. Null is still allowed, and Pydantic still validates against the real model.
+  - Test: `test_schema_requires_every_field_but_keeps_nulls`.
+  - After the fix, all six live questions answered correctly, each first draft verified, with no template fallback:
+    - RCA last month: run `1758e68b-6d47-40eb-9ef8-cf4c2f40aed8`.
+    - AOV March 2018 = R$ 136.87.
+    - November 2017 anomalies: 7 days.
+    - Refund rate: "not available".
+    - Top 5 states: SP, RJ, MG, RS, PR.
+    - "Delete all orders": refused.
+- **Gemini 503/429 are retried twice** (after 2 s and 5 s) in `app/llm/gemini.py`. Timeouts and other errors are not retried. The spec does not cover retries; on the free tier, "high demand" 503s are frequent and pass within seconds. Tests: `test_gemini_retries_a_busy_model_then_succeeds`, plus `test_gemini_http_errors_and_timeouts`, which was extended.
+- Tests after both changes: **541 passed, 0 failed**; ruff clean.
+- **Classifier prompt fix (after run 1)** in `app/agent/prompts/classifier.py`:
+  - use `metric_lookup` only when a catalogue metric measures exactly what is asked, otherwise `adhoc`;
+  - keep the key of a metric marked NOT available so the system answers "not available";
+  - never use a clarification to say data is missing;
+  - one new ad-hoc worked example, not taken from the benchmark.
+  Checked live on new phrasings, not in the benchmark: refund rate Q2 2018 and net revenue by category → system "not available"; two payment questions → `adhoc`, verified.
+- **Eval run 2**: 35 / 40. The prompt change was shaped by run 1's failures, so run 2 is not an independent test. Failures, as they are:
+  - m08, a05, a07: a Gemini call took over 30 s (timeout).
+  - a01, a06: the model still picked `metric_lookup` (order volume by state / by month), and a01's states were right (one order off, explained below); a06 gave only the quarter's total and said monthly values were unavailable, so it did not answer the question.
+- **a01's one-order gap explained.** Olist has one valid order after August 2018 (2018-09-03, SP). Under D3, "2018" resolves to the complete months January–August, so the engine counts 23,598; the benchmark's hand-written SQL uses the whole calendar year and counts 23,599. The same mismatch applies to the other "in 2018" ad-hoc expectations. The benchmark was not changed.
+- **Eval run 1**. Its numbers are in the "Evaluation runs" table under Day 9. The 16 failures, as they are, with nothing tuned:
+  - 3 runs (m01, m03, r10) failed because a Gemini call took over 30 s (spec §9.6 timeout).
+  - Ad-hoc (a01–a07, a10): the model avoids the `adhoc` intent. It forces the question into a catalogue metric (`metric_lookup`) or asks for clarification. a01 answered with the right states through `metric_lookup`, but counts SP as 23,598 orders vs. the hand-written SQL's 23,599 (not investigated yet).
+  - Unavailable (u01–u05): the catalogue shows `refund_rate_*` and `net_revenue` as "NOT available", and the model works around that itself. For the refund questions it writes its own "not available" clarification (no number, but not the system's `not_available` path). For net revenue (u03, u04) it picks `revenue`, so the answer is item revenue, labelled as such but not what was asked.
+
+**Fixes and clean-start demo (2026-12-23)**
+- **Routing.** The classifier prompt now says that `metric_lookup` returns one value, or one value per group. A fixed "top N", values by day/week/month, a condition on groups, or two breakdowns go to `adhoc`. "Which regions had the most revenue?" stays `metric_lookup`.
+- **Slow LLM calls are retried inside the same 30 s limit** (`app/llm/gemini.py`): two tries of 8 s, then the time that is left. The spec sets the 30 s limit but does not mention retries. This replaces the earlier note that timeouts are not retried.
+- **`run_benchmark --pause <s>`** waits between questions to stay under the free tier's per-minute limit. The wait is not in any measured latency.
+- **The demo found that root-cause answers could leave out required parts** (spec §16): the months used, the drill-down, the cancellation impact and "refund impact not available". The writer had the evidence but could skip it. Code now adds the drill-down, cancellation and refund findings to every root-cause answer (`rca_code_findings`), and the final answer is verified again. The writer is told to name the periods. Test: `test_rca_always_reports_drilldown_and_impact`.
+- **"driven by" was added to the causal deny-list.** The spec's list has "drove"; the live model wrote "driven by" to claim a cause. This makes the check stricter than the spec's list.
+- **Cost of that rule:** more first drafts are rejected. In eval run 4, 3 of 10 root-cause answers used the template, against 0 in run 3. The template answers are complete and correct, but plainer.
+- **The clean-start demo passed all 16 items** in a separate copy with an empty database. See `docs/demo.md`.
+- **Eval run 3** (routing and an earlier retry version: 12 s, then the rest): **40 / 40**. The fixes were shaped by the failures of runs 1–2 on the same questions, so this is not an independent test.
+- **Eval run 4** (code as it was then): **29 / 40.** The first 29 questions all passed. The last 11 (a05–a10, u01–u05) failed with HTTP 429, because the free tier's daily limit of 500 requests per model was used up by the day's testing. It is not a complete measurement.
+- **The writer's retry message now repeats the two rules it breaks most** (`app/agent/prompts/writer.py`). In run 4, a retry often fixed one mistake and made the other. The change was shaped by run 4's failures.
+- **Eval run 5** (all 40 questions): **40 / 40**, 0 template fallbacks. Root-cause p95 was 32.4 s, over the 30 s target. It was started once five short test calls in a row had succeeded, because Gemini was overloaded just before (2 of 6 test calls worked). It was run once.
+- **Where root-cause time goes** (run 5): the SQL takes 3.6–6.6 s per question. The two answers over 30 s (r06, r09) spent 22.3 s and 20.6 s in the answer-writing step. 9 of 10 root-cause answers needed the second draft.
+- **First drafts fixed** (`app/agent/prompts/writer.py`). The prompt now has a worked example of an accepted answer (made-up numbers) and ends with a reminder of the two rules drafts broke most. The verifier was not changed. On 8 root-cause months that are not in the benchmark, 8 of 8 first drafts were accepted.
+- **Eval run 6** (final code at that point; see run 8 below): **39 / 40**, 0 template fallbacks. Root-cause p50 13.6 s, p95 **21.2 s**, slowest 22.8 s; all 10 first drafts were accepted. The one failure, a01, was a Gemini call that timed out after 30 s; it passed in runs 3–5. As for run 5, the run was started once after five short test calls in a row had succeeded, which took about 14 minutes of waiting.
+- Tests: **545 passed, 0 failed** (agent 64, unit 164, integration 317), ruff clean; frontend type check clean.
+
+**Forecast routing fix (2026-12-24)**
+- A live check found that "Forecast revenue for the next four weeks" was routed to `adhoc` and answered "not available". The classifier prompt now says that questions about the future are always `forecast`. Four forecast phrasings are routed correctly live, and three controls did not change.
+- **Eval run 8**: **40 / 40**, root-cause p95 13.5 s. Run 7 was stopped before any question finished, because it was started without `--pause 6`.
+
+**Interface redesign (2026-12-23)**
+- All pages were restyled as a business analytics tool: a sidebar, one set of design tokens in `styles.css`, and shared pieces in `components/ui.tsx`. No backend code, API, calculation or route changed, and no dependency was added.
+- **AI Analyst** now reads in order: answer, figures, evidence, technical details. Breakdown answers are one table with inline bars. A root-cause answer separates total change, volume effect, AOV effect and each dimension, and shows monthly revenue from its own evidence.
+- **Deviation:** contributions are tables with inline bars (baseline, current, change, share) instead of Plotly bar charts. The bridge axis is zoomed, and says so, because the effects are too small to see from zero.
+- Missing data has its own "Not available" style, so it is never read as zero. Developer wording in caveats and ISO periods are rewritten for display only; amounts are never touched.
+- The history hides benchmark questions unless "Show benchmark questions" is ticked.
+- Checked in the browser on dataset 2: every page at 1440 px, no sideways overflow at 375 px, and one live question (5.2 s). Type check clean, build passes, 19 / 0 frontend tests.
+- The API image was rebuilt during this work, which can move unpinned libraries to newer versions. All 545 backend tests pass on it, and benchmark run 8 was made with it.
+- All screenshots in `docs/demo/` show the new design.
+- A benchmark run that was stopped is listed as "not finished" (it said "running").
+
+**Definition of Done review (spec §17)**
+
+| # | Item | Status | Evidence |
+| --- | --- | --- | --- |
+| 1 | `docker compose up` from a clean clone works with only `.env` set | **Met** | 2026-12-23: a clean copy of the project files with a new `.env` and empty volumes. All 3 services healthy, migrations applied, demo user seeded. It was a copy of the working folder, not a `git clone` |
+| 2 | CI passes (Ruff, Pytest, frontend type check and build) | **Backend met; frontend job new** | The backend job passed on GitHub on every earlier push. The frontend job is added with this change, so its first run is on this commit; the same steps pass locally from a clean `npm ci` |
+| 3 | Coverage ≥ 80% for metrics, rca, sqlguard, agent/verify*, ingestion, ml | **Met** | 93 / 94 / 99 / 98 / 93 / 99%, from `pytest --cov=app` on 2026-12-24 |
+| 4 | Every §15 test exists and passes | **Met** | 545 backend tests and 19 frontend tests pass. The §15 rows were checked against the test files (e.g. concurrent claims, crash before commit, `pg_sleep` timeout, preview without customer IDs, template fallback) |
+| 5 | Olist ingests; row counts and quality summaries in the README | **Met** | README "Measured results"; dataset 2, job attempt 3 |
+| 6 | 0 cross-dataset rows; 100% of attacks rejected | **Met** | `test_isolation.py`, `test_rls.py`; 65 / 65 in `test_sqlguard_attacks.py` |
+| 7 | Bridge residual ≤ 0.01 and segment sums = ΔR on every benchmark RCA question | **Met** | All 10 benchmark RCA questions completed in runs 2–6 and 8; the engine raises if either check fails. In run 1, r10 timed out at the LLM |
+| 8 | 0 unverified numbers in delivered answers, confirmed on the benchmark | **Met** | 0 unsupported numbers in final answers in every completed eval run |
+| 9 | SQL execution success ≥ 90% | **Met** | 100% in every completed eval run (run 8: 94 / 94) |
+| 10 | Numeric correctness ≥ 85% (metric/RCA), ≥ 70% (ad-hoc) | **Met** | Run 8 (final code): metric/RCA 25 / 25, ad-hoc 10 / 10. Not an independent test, see the notes above |
+| 11 | First-draft unsupported-claim rate reported; 0% in final answers | **Met** | Run 8: 0 / 190 in first drafts (run 5: 9 / 196), 0 in final answers |
+| 12 | All 5 unavailable questions answer "not available" | **Met** | 5 / 5 in runs 2, 3, 5, 6 and 8. Run 1: 0 / 5. Run 4: not reached (daily quota) |
+| 13 | p50 / p95 latency reported; p95 ≤ 30 s for RCA | **Met** | RCA p95 by run (1–6, 8): 32.5 · 22.9 · 36.8 · 19.0 · 32.4 · 21.2 · **13.5 s**. It still depends on how fast the free LLM tier answers that day |
+| 14 | Forecast test MAE/RMSE vs. seasonal-naive baseline, stated honestly | **Met** | forecast_run_id 1: the model beats the baseline (README, Predictive page) |
+| 15 | §16 checklist passes in a single session | **Met** | `docs/demo.md`: 16 / 16 on 2026-12-23, from an empty database. Items 7 and 8 were repeated in the same session after the fixes above |
+| 16 | README complete with measured results 5–14 and limitations | **Met** | README "Measured results" now has items 5–14 from recorded runs, plus "Known limitations" |
+
+**Result: 15 of 16 met before this push.** Item 2 is met once the CI run of this commit is green.
+
 ## Deviations from spec
 
 - **Role defaults and the `set_config` privilege are set in `backend/db-init/01-init.sh`, not in the Alembic migration** (Day 1 lists them under migrations). `ALTER ROLE … SET` needs CREATEROLE, and changing `set_config`'s ACL needs the function owner (the superuser). `qm_owner` is deliberately neither. Spec §5.1 allows `postgres` for one-time setup. The `set_config` revoke is applied to `template1` before the app database is created, so every database created later (including test databases) inherits it.
 - **`qm_owner` has `CREATEDB`** so the test suite can create and drop a throwaway database per session (Day 1 §5 option). It still has `NOSUPERUSER NOBYPASSRLS NOCREATEROLE`.
 - **Alembic refuses to run as a superuser** (guard in `migrations/env.py`). This is an addition, not a change: superuser-owned owner-rights views would bypass RLS.
 - **Choices the spec leaves open:** `audit_runs.run_id` is a `uuid`. `customers.state` has an FK to `geo_regions`. `refunds (dataset_id, order_id, line_number)` has an FK to `order_items`, checked only when `line_number` is set. `audit_queries.validation_status` ∈ {passed, rejected}. `eval_results` stores pass flags as `pass_flags jsonb`.
+- **LLM retries, the wider causal deny-list and code-written root-cause findings** are additions to the spec; see Day 10, "Fixes and clean-start demo".
 
 ## New dependencies (with reason)
 
+- Day 10, frontend: `react`, `react-dom`, `typescript`, `vite`, `@vitejs/plugin-react` (the fixed React + TS + Vite stack); `react-plotly.js` and `plotly.js-dist-min` (the fixed chart library, prebuilt minified bundle); `vitest`, `jsdom`, `@testing-library/react`, `@testing-library/dom` (dev: the page smoke tests the day asks for); `@types/*` (dev: TypeScript types). Backend: `pytest-cov` (dev: the coverage report for DoD item 3).
 - Day 9: `numpy`, `pandas`, `scikit-learn` (fixed stack) for the series, features and Ridge; `xgboost-cpu` (XGBoost is in the fixed stack; this is its official CPU-only build, see Day 9 notes).
 - Day 8: none.
 - Day 7: `langgraph` — the agent workflow (in the fixed stack). `httpx` moved from dev to runtime dependencies: the Gemini provider calls its REST API with it, so no LLM SDK is added.
@@ -410,3 +542,5 @@ This file is updated at the end of every day. Status values: Not started · In p
 | Unsafe SQL rejected | 65 / 65 attack cases (100%) | `pytest tests/unit/test_sqlguard_attacks.py`, Day 5; same in eval run 8 |
 | p50 / p95 latency | all questions 6.3 s / 11.8 s · RCA 11.0 s / 13.5 s (target p95 ≤ 30 s: met) | eval run 8 (`python -m eval.run_benchmark --dataset 2 --pause 6`, gemini-3.1-flash-lite, 2026-12-24) |
 | Forecast MAE / RMSE vs baseline | Ridge (selected; validation MAE 7,330.88 vs XGBoost 8,407.32). Test window 2018-07-07 → 2018-08-31: model MAE 10,576.53 / RMSE 12,738.36; seasonal-naive baseline MAE 14,290.96 / RMSE 18,214.31. **The model beats the baseline** on both. | dataset 2, `POST /forecast/train`, forecast_run_id 1, audit run `6d6c4747-89b9-47ce-9d27-6bb9949aafbb`, 2026-12-15 |
+| Backend coverage | metrics 93% · rca 94% · sqlguard 99% · ingestion 93% · ml 99% · agent/verify 98% · all of `app/` 95% | `pytest -q --cov=app`, 545 passed, 2026-12-24 |
+| Frontend checks | type check clean · build passes · 19 / 19 tests | `npm ci; npm run typecheck; npm run build; npm test`, 2026-12-24 |
