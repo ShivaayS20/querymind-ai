@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { DatasetSummary } from "../api/types";
 import { useApp } from "../components/AppContext";
+import { SalesUpload } from "../components/SalesUpload";
 import { Badge, Caveats, ErrorBox, Loading } from "../components/Status";
 import { count, dateTime, money, rangeText, readable, segmentName } from "../components/format";
 import { Card, Empty, PageHeader, Value } from "../components/ui";
@@ -11,7 +12,8 @@ const ACTIVE = new Set(["uploaded", "validating", "queued", "loading", "running"
 const isActive = (d: DatasetSummary) =>
   ACTIVE.has(d.status) || ACTIVE.has(d.job_status ?? "");
 
-function UploadForm({ onUploaded }: { onUploaded: (id: number) => void }) {
+/** The original demo data: six linked CSV files, recognised by their headers. */
+function OlistUpload({ onUploaded }: { onUploaded: (id: number) => void }) {
   const [name, setName] = useState("Olist");
   const [files, setFiles] = useState<FileList | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -165,7 +167,7 @@ function DatasetDetailView({ id, onChanged }: { id: number; onChanged: () => voi
           </div>
         )}
       </Card>
-      <Card title="Payment reconciliation" note="items + freight compared with payments">
+      {d.source_profile === "olist_v1" && <Card title="Payment reconciliation" note="items + freight compared with payments">
         {quality.data && (
           <div className="stack">
             {quality.data.reconciliation.warning && (
@@ -190,7 +192,7 @@ function DatasetDetailView({ id, onChanged }: { id: number; onChanged: () => voi
             </div>
           </div>
         )}
-      </Card>
+      </Card>}
     </>
   );
 }
@@ -207,16 +209,20 @@ export function Datasets() {
     return () => clearInterval(timer);
   }, [anyActive, refreshDatasets]);
 
+  const uploaded = (id: number) => {
+    setSelected(id);
+    void refreshDatasets();
+  };
+
   return (
     <section className="stack">
       <PageHeader title="Datasets" description="Upload sales data and review how it was loaded and checked." />
-      <UploadForm
-        onUploaded={(id) => {
-          setSelected(id);
-          void refreshDatasets();
-        }}
-      />
-      {datasets.length === 0 ? <Empty title="No datasets yet">Upload the CSV files to begin.</Empty> : (
+      <SalesUpload onUploaded={uploaded} />
+      <details>
+        <summary className="muted">Upload the Olist demo files instead</summary>
+        <div className="table-foot"><OlistUpload onUploaded={uploaded} /></div>
+      </details>
+      {datasets.length === 0 ? <Empty title="No datasets yet">Upload a sales file to begin.</Empty> : (
         <Card title="All datasets" note="select one to see its files and checks">
           <div className="table-wrap">
             <table className="clickable">

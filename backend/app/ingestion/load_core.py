@@ -5,6 +5,7 @@ Inside that single transaction:
   2. insert customers (deduplicated by customer_unique_id; city/state from the most recent
      valid order), products, orders, items and payments from non-quarantined staging rows;
   3. reconcile payments and write the summary issues;
+     (a sales_v1 dataset uses app/ingestion/load_sales.py for 2 and has no payments);
   4. set coverage, complete months, capabilities, file row counts and status = ready;
   5. mark the job succeeded.
 A crash anywhere before the commit leaves core, the dataset and the job unchanged.
@@ -16,7 +17,7 @@ from sqlalchemy import Connection, text
 
 from app.config import get_settings
 from app.db import app_engine, dataset_transaction
-from app.ingestion import profile_olist
+from app.ingestion import load_sales, profile_olist, profile_sales
 from app.ingestion.completeness import complete_months
 from app.ingestion.reconciliation import reconcile
 from app.ingestion.staging import analyze_tables
@@ -132,7 +133,7 @@ def _update_file_counts(conn: Connection, dataset_id: int) -> None:
         )
 
 
-def _coverage(conn: Connection, dataset_id: int) -> None:
+def _coverage(conn: Connection, dataset_id: int, capabilities: dict[str, str]) -> None:
     settings = get_settings()
     start, end = conn.execute(
         text("SELECT min(ordered_at)::date, max(ordered_at)::date FROM core.orders")
@@ -152,7 +153,7 @@ def _coverage(conn: Connection, dataset_id: int) -> None:
             "start": start,
             "end": end,
             "months": [m.isoformat() for m in months],
-            "caps": json.dumps(OLIST_CAPABILITIES),
+            "caps": json.dumps(capabilities),
             "ds": dataset_id,
         },
     )
@@ -190,15 +191,25 @@ def load_core(dataset_id: int, job_id: int, attempt: int) -> None:
             ),
             {"ds": dataset_id},
         )
-        _insert_core(conn, dataset_id)
-        analyze_tables(conn)
-        reconcile(
-            conn,
-            dataset_id,
-            settings.reconciliation_tolerance,
-            settings.reconciliation_max_mismatch_order_rate,
-            settings.reconciliation_max_mismatch_amount_rate,
-        )
-        _coverage(conn, dataset_id)
-        _update_file_counts(conn, dataset_id)
+        profile, options = conn.execute(
+            text("SELECT source_profile, import_options FROM meta.datasets WHERE dataset_id = :ds"),
+            {"ds": dataset_id},
+        ).one()
+        if profile == profile_sales.PROFILE_NAME:
+            load_sales.insert_core(conn, dataset_id)
+            analyze_tables(conn)
+            _coverage(conn, dataset_id, load_sales.capabilities(options))
+            load_sales.update_file_counts(conn, dataset_id)
+        else:
+            _insert_core(conn, dataset_id)
+            analyze_tables(conn)
+            reconcile(
+                conn,
+                dataset_id,
+                settings.reconciliation_tolerance,
+                settings.reconciliation_max_mismatch_order_rate,
+                settings.reconciliation_max_mismatch_amount_rate,
+            )
+            _coverage(conn, dataset_id, OLIST_CAPABILITIES)
+            _update_file_counts(conn, dataset_id)
         _finish(conn, dataset_id, job_id, attempt)

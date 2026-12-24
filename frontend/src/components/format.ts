@@ -1,8 +1,15 @@
 // Display formatting only. Values come from the API; nothing here computes a metric.
 
-const SYMBOLS: Record<string, string> = { BRL: "R$" };
+// How the selected dataset writes amounts and regions; App sets it when the dataset changes.
+// Olist regions are IBGE codes, an uploaded sales file has its own names.
+const current = { currency: "BRL", codedRegions: true };
+export function setDatasetFormat(format: typeof current): void {
+  Object.assign(current, format);
+}
 
-export function money(value: number | null | undefined, currency = "BRL"): string {
+const SYMBOLS: Record<string, string> = { BRL: "R$", INR: "₹", USD: "$", EUR: "€", GBP: "£" };
+
+export function money(value: number | null | undefined, currency = current.currency): string {
   if (value === null || value === undefined) return "not available";
   const symbol = SYMBOLS[currency] ?? currency;
   const sign = value < 0 ? "-" : "";
@@ -22,7 +29,7 @@ export function count(value: number | null | undefined): string {
   return Math.round(value).toLocaleString("en-US");
 }
 
-export function byUnit(value: number | null | undefined, unit: string, currency = "BRL"): string {
+export function byUnit(value: number | null | undefined, unit: string, currency = current.currency): string {
   if (unit === "currency") return money(value, currency);
   if (unit === "ratio") return percent(value);
   if (unit === "count") return count(value);
@@ -50,6 +57,22 @@ export function monthEnd(monthStart: string): string {
   return `${monthStart.slice(0, 7)}-${String(last).padStart(2, "0")}`;
 }
 
+/** The latest complete months (at most six) whose preceding period of the same length is also in the
+ *  data, so the dashboard opens on a fair comparison. All of the latest six if there is none. */
+export function comparablePeriod(months: string[], coverageStart: string | null): [string, string] | null {
+  const last = months[months.length - 1];
+  if (!last) return null;
+  const end = monthEnd(last);
+  const recent = months.slice(-6);
+  const dataStart = Date.parse(`${(coverageStart ?? months[0]!).slice(0, 7)}-01`);
+  const day = 86_400_000;
+  const fair = recent.find((start) => {
+    const length = Date.parse(end) - Date.parse(start) + day;
+    return Date.parse(start) - length >= dataStart;
+  });
+  return [fair ?? recent[0]!, end];
+}
+
 /** The first day of the month before `monthStart`. */
 export function previousMonth(monthStart: string): string {
   const [y, m] = monthStart.split("-").map(Number) as [number, number];
@@ -57,7 +80,7 @@ export function previousMonth(monthStart: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function currencySymbol(currency = "BRL"): string {
+export function currencySymbol(currency = current.currency): string {
   return SYMBOLS[currency] ?? currency;
 }
 
@@ -67,7 +90,8 @@ const REGIONS: Record<string, string> = {
 
 /** A segment as people write it: "watches_gifts" → "Watches gifts", region "NE" → "Northeast (NE)". */
 export function segmentName(segment: string, dimension?: string): string {
-  if (dimension === "region" && REGIONS[segment]) return `${REGIONS[segment]} (${segment})`;
+  if (dimension === "region" && current.codedRegions && REGIONS[segment]) return `${REGIONS[segment]} (${segment})`;
+  if (segment === "product_id") return "Product";
   const text = segment.replaceAll("_", " ");
   return /^[a-z]/.test(text) ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }

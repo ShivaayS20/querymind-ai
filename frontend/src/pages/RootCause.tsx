@@ -129,8 +129,8 @@ function RcaView({ r, currency }: { r: RcaResult; currency: string }) {
                 <tbody>
                   <tr><td>Cancellation rate</td><td className="num"><Value text={percent(c.rate0)} /></td>
                       <td className="num"><Value text={percent(c.rate1)} /></td></tr>
-                  <tr><td>Cancelled orders</td><td className="num">{count(c.cancelled0)}</td>
-                      <td className="num">{count(c.cancelled1)}</td></tr>
+                  <tr><td>Cancelled orders</td><td className="num"><Value text={count(c.cancelled0)} /></td>
+                      <td className="num"><Value text={count(c.cancelled1)} /></td></tr>
                   {r.refunds.status !== "ok" && (
                     <tr><td>Refunds</td><td className="num"><Value text="not available" /></td>
                         <td className="num"><Value text="not available" /></td></tr>

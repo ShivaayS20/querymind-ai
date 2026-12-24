@@ -62,6 +62,14 @@ The seven decisions from the spec (`docs/QUERYMIND_PROJECT.md` §1), with where 
 
 **Where.** `app/agent/evidence.py`, `app/agent/verify.py` and `app/agent/nodes/answer.py`.
 
+## D8 — Any sales file is mapped by the user, not by the AI
+
+**Decision.** Column names are matched with a fixed word list and checks on the values. The user confirms the columns and compares the total before importing. The file is then loaded into the same `core` tables as Olist.
+
+**Why.** A wrong column gives wrong revenue everywhere, so a person has to confirm it. No file content is sent to a language model for this. Because the tables are the same, every metric, the root-cause engine, the forecast and the SQL guard work unchanged.
+
+**Where.** `app/ingestion/profile_sales.py` (reading and suggestions), `app/ingestion/load_sales.py` (loading), `components/SalesUpload.tsx`.
+
 ---
 
 ## Deviations from the spec

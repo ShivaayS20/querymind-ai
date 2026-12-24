@@ -29,7 +29,8 @@ def test_format_display(value, unit, expected) -> None:
 
 
 def test_other_currency_uses_code() -> None:
-    assert format_display(Decimal("12.5"), "currency", "USD") == "USD 12.50"
+    assert format_display(Decimal("12.5"), "currency", "AED") == "AED 12.50"
+    assert format_display(Decimal("12.5"), "currency", "INR") == "₹ 12.50"
 
 
 def test_builder_ids_and_attach() -> None:

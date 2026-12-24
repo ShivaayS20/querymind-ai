@@ -142,3 +142,30 @@ def test_dates_periods_and_ids_are_not_claims() -> None:
 def test_summary_sentence_limit() -> None:
     d = draft(summary="Item revenue was R$ 848,860.10. One. Two. Three.")
     assert "the summary has 4 sentences (at most 3)" in verify(d, EVIDENCE).errors
+
+
+def test_digits_in_a_segment_name_are_not_a_claim() -> None:
+    item = {"id": "E1", "label": "Rice 5 kg (category)", "value": 900, "unit": "currency",
+            "display": "₹ 900.00", "filters": {"dimension": "category", "segment": "Rice 5 kg"},
+            "status": "ok", "measure_used": None}  # fmt: skip
+
+    def check(text: str) -> bool:
+        draft = {"summary": text, "caveats": [],
+                 "findings": [{"text": text, "evidence_ids": ["E1"],
+                               "kind": "context"}]}  # fmt: skip
+        return verify(draft, [item]).passed
+
+    assert check("Rice 5 kg sold ₹ 900.00.")
+    assert not check("Rice 5 kg sold ₹ 950.00.")
+    assert not check("Rice sold 5 bags for ₹ 900.00.")
+
+
+def test_a_bare_number_or_made_up_label_never_excuses_a_figure() -> None:
+    for filters in ({"segment": "700"}, {"note": "about 700 total"}):
+        item = {"id": "E1", "label": "x", "value": 900, "unit": "count", "display": "900",
+                "filters": filters, "status": "ok", "measure_used": None}  # fmt: skip
+        text = "There were about 700 total, or 700."
+        draft = {"summary": text, "caveats": [],
+                 "findings": [{"text": text, "evidence_ids": ["E1"],
+                               "kind": "context"}]}  # fmt: skip
+        assert not verify(draft, [item]).passed

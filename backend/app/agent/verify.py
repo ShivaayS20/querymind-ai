@@ -82,8 +82,31 @@ def strip_non_claims(text: str) -> str:
     return text
 
 
-def extract_numbers(text: str) -> list[Claim]:
+# Evidence filters that hold a name taken from the data.
+NAME_FILTERS = frozenset(
+    {"segment", "category", "region", "state", "product_id", "product", "product_name"}
+)
+
+
+def names_with_digits(evidence: list[dict[str, Any]]) -> list[str]:
+    """Segment names such as "Rice 5 kg": their digits are part of a name, not a figure.
+    A name must contain a letter, so a bare number can never be excused this way."""
+    names = {
+        v
+        for item in evidence
+        for k, v in (item.get("filters") or {}).items()
+        if k in NAME_FILTERS
+        and isinstance(v, str)
+        and re.search(r"\d", v)
+        and re.search(r"[^\W\d_]", v)
+    }
+    return sorted(names, key=len, reverse=True)
+
+
+def extract_numbers(text: str, names: list[str] | None = None) -> list[Claim]:
     claims = []
+    for name in names or []:
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", text, flags=re.I)
     for m in _NUMBER.finditer(strip_non_claims(text)):
         raw = m.group("num")
         digits = raw.replace(",", "")
@@ -144,6 +167,7 @@ def verify(
     by_id = {e["id"]: e for e in evidence}
     findings = draft.get("findings") or []
     cited_all: dict[str, dict[str, Any]] = {}
+    names = names_with_digits(evidence)
 
     # 1. Citations.
     for i, finding in enumerate(findings, start=1):
@@ -158,7 +182,7 @@ def verify(
 
     # 2. Numbers.
     def check_numbers(where: str, text: str, items: list[dict[str, Any]]) -> None:
-        for claim in extract_numbers(text):
+        for claim in extract_numbers(text, names):
             result.claims_total += 1
             if not any(matches(claim, item) for item in items):
                 result.claims_unsupported += 1
@@ -169,7 +193,7 @@ def verify(
         check_numbers(f"finding {i}", finding.get("text") or "", items)
         # 3. No number for a not_available metric.
         if any(item.get("status") == "not_available" for item in items) and extract_numbers(
-            finding.get("text") or ""
+            finding.get("text") or "", names
         ):
             result.errors.append(f"finding {i} gives a number for a metric that is not available")
     check_numbers("summary", draft.get("summary") or "", list(cited_all.values()))

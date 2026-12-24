@@ -25,7 +25,7 @@ export function bridgeRange(v: BridgeValues): [number, number] {
   return [Math.max(0, low - pad), high + pad];
 }
 
-export function BridgeChart({ values, subtitle, currency = "BRL", height }: {
+export function BridgeChart({ values, subtitle, currency, height }: {
   values: BridgeValues;
   subtitle: string;
   currency?: string;
@@ -65,7 +65,7 @@ export function BridgeChart({ values, subtitle, currency = "BRL", height }: {
   );
 }
 
-export function TrendChart({ title, subtitle, points, currency = "BRL" }: {
+export function TrendChart({ title, subtitle, points, currency }: {
   title: string; subtitle: string; points: { month: string; value: number }[]; currency?: string;
 }) {
   return (

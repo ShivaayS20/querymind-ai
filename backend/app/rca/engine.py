@@ -14,7 +14,7 @@ from typing import Any
 from app.agent.evidence import EvidenceBuilder
 from app.audit.store import AuditContext
 from app.config import get_settings
-from app.metrics.engine import ITEM_REVENUE_CAVEAT, DatasetInfo, incomplete_months
+from app.metrics.engine import DatasetInfo, incomplete_months, item_revenue_caveat
 from app.rca.templates import (
     DEFAULT_DIMENSIONS,
     DIMENSIONS,
@@ -198,10 +198,15 @@ def drill_decision(
     return top, "the top contributor's share and change are both above the thresholds"
 
 
-def history(monthly: dict[date, Decimal], complete: set[date], month: date) -> dict[str, Any]:
+def history(
+    monthly: dict[date, Decimal], complete: set[date], month: date, since: date | None = None
+) -> dict[str, Any]:
     """Rank this month's change among the monthly changes in the 13 months ending at `month`.
-    Only changes between two consecutive complete months are counted."""
+    Only changes between two consecutive complete months are counted. Months before `since`,
+    where the dataset starts, are left out: they are missing, not zero."""
     months = [add_months(month, -i) for i in range(HISTORY_MONTHS - 1, -1, -1)]
+    if since is not None:
+        months = [m for m in months if m >= since.replace(day=1)]
     series = [
         {"month": m, "revenue": monthly.get(m, ZERO), "complete": m in complete} for m in months
     ]
@@ -277,6 +282,8 @@ def run_rca(
     unknown = [d for d in dims if d not in DIMENSIONS]
     if unknown:
         raise RcaError(f"unknown dimensions {unknown}; allowed: {list(DIMENSIONS)}")
+    absent = [d for d in dims if not ds.has_dimension(d)]
+    dims = [d for d in dims if d not in absent]
     if current.start > current.end:
         raise RcaError("current.start must be on or before current.end")
     baseline = baseline or default_baseline(current)
@@ -292,7 +299,13 @@ def run_rca(
     ev = EvidenceBuilder(ds.currency)
     caveats: list[str] = []
     if label == "item revenue":
-        caveats.append(ITEM_REVENUE_CAVEAT)
+        caveats.append(item_revenue_caveat(ds))
+    if absent:
+        caveats.append(
+            "No breakdown by "
+            + " or ".join(d.replace("_", " ") for d in absent)
+            + ": this dataset does not record it."
+        )
     partial = sorted(
         set(incomplete_months(ds, current.start, current.end))
         | set(incomplete_months(ds, baseline.start, baseline.end))
@@ -388,9 +401,11 @@ def run_rca(
         Decimal(str(settings.rca_drill_min_share)),
         Decimal(str(settings.rca_drill_min_change_ratio)),
     )
+    child = DRILL_CHILD[top["dimension"]] if top else None
+    if child and not ds.has_dimension(child):
+        top, reason = None, f"this dataset has no {child} data to look into"
     drilldown: dict[str, Any] = {"triggered": False, "reason": reason}
     if top is not None:
-        child = DRILL_CHILD[top["dimension"]]
         parent = {"dimension": top["dimension"], "segment": top["segment"]}
         q = _run(
             ds,
@@ -403,32 +418,46 @@ def run_rca(
         drilldown = {"triggered": True, "reason": reason, "parent": parent, **result}
 
     # 4. Cancellations and refunds.
-    cq = _run(ds, templates["cancellations"], params, ctx)
-    c = cq.dicts()[0]
-    cancellations: dict[str, Any] = {
-        "orders0": c["orders0"],
-        "cancelled0": c["cancelled0"],
-        "cancelled_value0": _num(c["cancelled_value0"]),
-        "rate0": Decimal(c["cancelled0"]) / c["orders0"] if c["orders0"] else None,
-        "orders1": c["orders1"],
-        "cancelled1": c["cancelled1"],
-        "cancelled_value1": _num(c["cancelled_value1"]),
-        "rate1": Decimal(c["cancelled1"]) / c["orders1"] if c["orders1"] else None,
-    }
-    for key, name, unit, period, metric_key in (
-        ("orders0", "Orders placed, baseline", "count", p_base, "cancellation_rate"),
-        ("cancelled0", "Cancelled orders, baseline", "count", p_base, "cancellation_rate"),
-        ("cancelled_value0", "Cancelled order value, baseline", "currency", p_base,
-         "cancelled_order_value"),
-        ("rate0", "Cancellation rate, baseline", "ratio", p_base, "cancellation_rate"),
-        ("orders1", "Orders placed, current", "count", p_cur, "cancellation_rate"),
-        ("cancelled1", "Cancelled orders, current", "count", p_cur, "cancellation_rate"),
-        ("cancelled_value1", "Cancelled order value, current", "currency", p_cur,
-         "cancelled_order_value"),
-        ("rate1", "Cancellation rate, current", "ratio", p_cur, "cancellation_rate"),
-    ):  # fmt: skip
-        ev.attach(cancellations, key, name, unit, period=period, metric_key=metric_key,
-                  source_query_id=cq.query_id, status=status)  # fmt: skip
+    if ds.capability("cancellations") == "present":
+        cq = _run(ds, templates["cancellations"], params, ctx)
+        c = cq.dicts()[0]
+        cancellations: dict[str, Any] = {
+            "status": "ok",
+            "orders0": c["orders0"],
+            "cancelled0": c["cancelled0"],
+            "cancelled_value0": _num(c["cancelled_value0"]),
+            "rate0": Decimal(c["cancelled0"]) / c["orders0"] if c["orders0"] else None,
+            "orders1": c["orders1"],
+            "cancelled1": c["cancelled1"],
+            "cancelled_value1": _num(c["cancelled_value1"]),
+            "rate1": Decimal(c["cancelled1"]) / c["orders1"] if c["orders1"] else None,
+        }
+        for key, name, unit, period, metric_key in (
+            ("orders0", "Orders placed, baseline", "count", p_base, "cancellation_rate"),
+            ("cancelled0", "Cancelled orders, baseline", "count", p_base, "cancellation_rate"),
+            ("cancelled_value0", "Cancelled order value, baseline", "currency", p_base,
+             "cancelled_order_value"),
+            ("rate0", "Cancellation rate, baseline", "ratio", p_base, "cancellation_rate"),
+            ("orders1", "Orders placed, current", "count", p_cur, "cancellation_rate"),
+            ("cancelled1", "Cancelled orders, current", "count", p_cur, "cancellation_rate"),
+            ("cancelled_value1", "Cancelled order value, current", "currency", p_cur,
+             "cancelled_order_value"),
+            ("rate1", "Cancellation rate, current", "ratio", p_cur, "cancellation_rate"),
+        ):  # fmt: skip
+            ev.attach(cancellations, key, name, unit, period=period, metric_key=metric_key,
+                      source_query_id=cq.query_id, status=status)  # fmt: skip
+    else:
+        keys = ("orders", "cancelled", "cancelled_value", "rate")
+        cancellations = {
+            **{f"{k}{i}": None for i in (0, 1) for k in keys},
+            "status": "not_available",
+            "missing": [
+                f"cancellations data is {ds.capability('cancellations')} in this dataset "
+                "(needs present)"
+            ],
+            "evidence_id": ev.add("Cancellations", None, "count", period=p_both,
+                                  metric_key="cancellation_rate", status="not_available"),
+        }  # fmt: skip
 
     if ds.capability("refunds") == "present":
         rq = _run(ds, templates["refunds"], params, ctx)
@@ -468,7 +497,7 @@ def run_rca(
         window = Period(add_months(current.start, -(HISTORY_MONTHS - 1)), current.end)
         hq = _run(ds, templates["monthly"], {"cur_start": window.start, "cur_end": window.end}, ctx)
         monthly = {row["month"]: _num(row["revenue"]) for row in hq.dicts()}
-        hist = history(monthly, set(ds.complete_months), current.start)
+        hist = history(monthly, set(ds.complete_months), current.start, ds.coverage_start)
         common = {"metric_key": "revenue", "measure_used": label, "source_query_id": hq.query_id}
         for m in hist["months"]:
             period = {"month": m["month"]}

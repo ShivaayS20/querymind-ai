@@ -176,7 +176,7 @@ customers.state *─1 geo_regions
 | Table | Purpose and key columns |
 | --- | --- |
 | `users` | `user_id`, `email` (unique), `password_hash`, `created_at` |
-| `datasets` | `dataset_id`, `owner_user_id`, `name` (unique per owner), `source_profile` (`olist_v1`), `status` (uploaded / validating / loading / ready / failed), `currency`, `coverage_start`, `coverage_end`, `complete_months` (date[]), `capabilities` (jsonb), `error_message`, `created_at`, `ready_at` |
+| `datasets` | `dataset_id`, `owner_user_id`, `name` (unique per owner), `source_profile` (`olist_v1` / `sales_v1`), `import_options` (jsonb, `sales_v1` only), `status` (uploaded / validating / loading / ready / failed), `currency`, `coverage_start`, `coverage_end`, `complete_months` (date[]), `capabilities` (jsonb), `error_message`, `created_at`, `ready_at` |
 | `dataset_files` | `file_id`, `dataset_id`, `logical_table`, `original_filename`, `storage_path`, `sha256`, `size_bytes`, `rows_read`, `rows_loaded`, `rows_rejected`. Unique on (dataset_id, logical_table). |
 | `ingestion_jobs` | `job_id`, `dataset_id`, `status` (queued / running / succeeded / failed), `stage`, `attempt`, `max_attempts` (3), `heartbeat_at`, `error_message`, timestamps. A partial unique index allows only one active job per dataset. |
 | `data_quality_issues` | `issue_id`, `dataset_id`, `file_id`, `check_name`, `severity` (info / warning / error), `column_name`, `affected_rows`, `amount`, `action_taken` (kept / dropped / defaulted / quarantined), `details` |
@@ -265,6 +265,28 @@ The views read `meta.datasets.capabilities` with owner rights. This lets `net_re
   - its last day is ≤ `coverage_end`; and
   - its valid order count is ≥ 30% of the median of the previous 3 months (the first 3 months of a dataset are compared with the median of the months after them).
 - `complete_months` stores the result.
+
+### 6.5 Any sales file (profile `sales_v1`)
+
+One Excel or CSV sales file with any column names, one row per sale or per item sold.
+
+- **Preview** (`POST /datasets/preview`): finds the sheet and header row, suggests which column is which, and returns the result of reading the whole file: rows, orders, total sales, dates and problems. It stores nothing. The user corrects the columns and chooses the currency. The preview and the load use the same reader, so the total shown before import is the revenue after import.
+- **Fields:** `order_date` and one of `line_total` / `unit_price` are required. Optional: `quantity`, `order_id`, `product`, `category`, `customer`, `region`, `state`, `status`, `discount`, `refund`, `shipping`. The confirmed columns are stored in `datasets.import_options`.
+- **Loading** follows §6.3: `staging.sales_lines`, checks, then the same `core` tables. `order_items.line_amount` keeps the amount exactly as given; `orders.region` and `orders.state` hold the file's own places.
+
+| Case | Action |
+| --- | --- |
+| Unreadable or missing date, amount or quantity | Row not loaded, reported. More than 5% of rows → the import is refused |
+| Total and subtotal rows | Not loaded, reported |
+| Negative amount or quantity (a return) | Not loaded, reported |
+| Exact duplicate rows | Dropped only when a bill number is selected; otherwise both are sales |
+| A bill number used on several days | One order per bill number and day |
+| Cancelled rows | Not counted in revenue; an order is cancelled when all its rows are |
+| Blank category | The product's category when the file gives it only one, otherwise `unknown`; reported |
+| More than 500 different categories, regions or states | The import is refused: the wrong column was probably chosen |
+
+- **Privacy:** customer names, phone numbers and e-mails are replaced by a one-way code before anything is stored in the database.
+- **Missing columns:** a metric or breakdown that needs a column the file does not have answers "not available" (§7), never zero. Capabilities also cover `customers`, `categories`, `regions`, `states`, `shipping`, `cancellations` and `payments` for this profile.
 
 ---
 
@@ -538,7 +560,8 @@ All endpoints are under `/api`, use JWT bearer auth (except login and health) an
 | POST | `/auth/login` | Email + password → JWT. A demo user is seeded. |
 | GET | `/auth/me` | The current user |
 | GET | `/health` | API and database health |
-| POST | `/datasets` | Multipart upload (name, profile, files) → `202 {dataset_id, job_id}` |
+| POST | `/datasets` | Multipart upload (name, profile, files; `mapping` and `currency` for `sales_v1`) → `202 {dataset_id, job_id}` |
+| POST | `/datasets/preview` | One sales file, optional column mapping → suggested columns and a full check; nothing is stored (§6.5) |
 | GET | `/datasets` | The user's datasets, with status |
 | GET | `/datasets/{id}` | Status, job stage and attempt, coverage, complete months, capabilities, row counts |
 | GET | `/datasets/{id}/quality` | The quality issues and the reconciliation summary |
@@ -546,7 +569,7 @@ All endpoints are under `/api`, use JWT bearer auth (except login and health) an
 | DELETE | `/datasets/{id}` | Delete a dataset and its rows (cascade) |
 | GET | `/datasets/{id}/metrics` | The metric catalogue, with availability for this dataset |
 | GET | `/datasets/{id}/metrics/{key}` | `start`, `end`, `grain`, `dimension` → series or breakdown, with status and label |
-| GET | `/datasets/{id}/dashboard` | `start`, `end` → KPIs vs. the previous period, revenue series, top categories and regions |
+| GET | `/datasets/{id}/dashboard` | `start`, `end` → KPIs vs. the previous period (no change is given when that period starts before the data), revenue series, top categories and regions |
 | POST | `/datasets/{id}/rca` | `{metric, current, baseline?, dimensions?}` → the full RCA result and evidence |
 | POST | `/datasets/{id}/ask` | `{question, conversation_id?}` → `{run_id, answer, evidence, queries, status}` |
 | GET | `/datasets/{id}/conversations` | Conversations and their runs |

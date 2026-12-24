@@ -18,7 +18,21 @@ ITEM_REVENUE_CAVEAT = (
     "Refunds and discounts are not recorded in this dataset; "
     "revenue is before refunds and discounts."
 )
+SALES_REVENUE_CAVEAT = (
+    "This file does not record {missing} separately; revenue is the sales amount as given in it."
+)
 KNOWN = ("present", "none")
+# Data that every olist_v1 dataset has. Only a sales_v1 file can lack it, and then its
+# capabilities say so; a dataset that does not mention them records them.
+ALWAYS_IN_OLIST = frozenset(
+    {"shipping", "cancellations", "customers", "categories", "regions", "states", "payments"}
+)
+DIMENSION_CAPABILITY = {
+    "category": "categories",
+    "region": "regions",
+    "state": "states",
+    "customer_type": "customers",
+}
 
 
 class MetricError(Exception):
@@ -37,6 +51,7 @@ class DatasetInfo:
     coverage_start: date | None
     coverage_end: date | None
     currency: str = "BRL"
+    source_profile: str = "olist_v1"
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> "DatasetInfo":
@@ -47,10 +62,14 @@ class DatasetInfo:
             coverage_start=row.get("coverage_start"),
             coverage_end=row.get("coverage_end"),
             currency=row.get("currency") or "BRL",
+            source_profile=row.get("source_profile") or "olist_v1",
         )
 
     def capability(self, name: str) -> str:
-        return self.capabilities.get(name, "unknown")
+        return self.capabilities.get(name, "present" if name in ALWAYS_IN_OLIST else "unknown")
+
+    def has_dimension(self, dimension: str) -> bool:
+        return self.capability(DIMENSION_CAPABILITY[dimension]) == "present"
 
     @property
     def net_available(self) -> bool:
@@ -60,8 +79,27 @@ class DatasetInfo:
 # --------------------------------------------------------------------------- helpers
 
 
-def missing_requirements(metric: Metric, ds: DatasetInfo) -> list[str]:
-    return [
+def item_revenue_caveat(ds: DatasetInfo) -> str:
+    """What "item revenue" leaves out, in this dataset's own terms."""
+    if ds.source_profile == "olist_v1":
+        return ITEM_REVENUE_CAVEAT
+    missing = [c for c in ("refunds", "discounts") if ds.capability(c) not in KNOWN]
+    return SALES_REVENUE_CAVEAT.format(missing=" and ".join(missing))
+
+
+def missing_dimension(ds: DatasetInfo, dimension: str) -> str:
+    cap = DIMENSION_CAPABILITY[dimension]
+    return f"{cap} data is {ds.capability(cap)} in this dataset (needs present)"
+
+
+def missing_requirements(
+    metric: Metric, ds: DatasetInfo, dimension: str | None = None
+) -> list[str]:
+    dimension = dimension or metric.fixed_dimension
+    no_dimension = (
+        [missing_dimension(ds, dimension)] if dimension and not ds.has_dimension(dimension) else []
+    )
+    return no_dimension + [
         f"{cap} data is {ds.capability(cap)} in this dataset (needs {' or '.join(allowed)})"
         for cap, allowed in metric.requires.items()
         if ds.capability(cap) not in allowed
@@ -187,14 +225,14 @@ def compute(
         "query_ids": [],
     }
 
-    missing = missing_requirements(metric, ds)
+    missing = missing_requirements(metric, ds, dimension)
     if missing:
         out.update(status="not_available", missing=missing)
         out["caveats"].append(f"{metric.display_name} is not available: " + "; ".join(missing))
         return out
 
     if label in ("item revenue", "Item AOV"):
-        out["caveats"].append(ITEM_REVENUE_CAVEAT)
+        out["caveats"].append(item_revenue_caveat(ds))
 
     periods = [(start, end)]
     if metric.kind == "growth":
@@ -294,6 +332,13 @@ def _cohorts(rows: list[dict]) -> list[dict]:
     return result
 
 
+def describe(metric: Metric, ds: DatasetInfo) -> str:
+    """The registry's description; region names of a sales_v1 file are its own."""
+    if ds.source_profile == "olist_v1":
+        return metric.description
+    return metric.description.replace("Brazilian macro-region (N, NE, CO, SE, S)", "region")
+
+
 def catalogue(ds: DatasetInfo) -> list[dict[str, Any]]:
     from app.metrics.registry import catalogue_entry
 
@@ -303,6 +348,7 @@ def catalogue(ds: DatasetInfo) -> list[dict[str, Any]]:
         entries.append(
             {
                 **catalogue_entry(metric),
+                "description": describe(metric, ds),
                 "available": not missing,
                 "missing": missing,
                 "measure_used": measure_label(metric, ds),
@@ -318,6 +364,13 @@ def dashboard(
     prev_start, prev_end = previous_period(start, end)
     kpis = []
     caveats: list[str] = []
+    # Months before the dataset starts are missing, not zero, so a change on them means nothing.
+    comparable = ds.coverage_start is None or prev_start >= ds.coverage_start.replace(day=1)
+    if not comparable:
+        caveats.append(
+            f"No comparison with {prev_start} to {prev_end}: this dataset starts on "
+            f"{ds.coverage_start}. Choose a shorter period to compare."
+        )
     for key in ("revenue", "order_volume", "aov"):
         current = compute(ds, key, start, end, ctx)
         prior = compute(ds, key, prev_start, prev_end, ctx)
@@ -328,13 +381,14 @@ def dashboard(
                 "unit": current["unit"],
                 "measure_used": current["measure_used"],
                 "value": current["value"],
-                "previous": prior["value"],
-                "change": change(current["value"], prior["value"]),
+                "previous": prior["value"] if comparable else None,
+                "change": change(current["value"], prior["value"]) if comparable else None,
                 "status": current["status"],
                 "previous_status": prior["status"],
             }
         )
-        for caveat in current["caveats"] + [f"Previous period: {c}" for c in prior["caveats"]]:
+        earlier = prior["caveats"] if comparable else []
+        for caveat in current["caveats"] + [f"Previous period: {c}" for c in earlier]:
             if caveat not in caveats and caveat.removeprefix("Previous period: ") not in caveats:
                 caveats.append(caveat)
     series = compute(ds, "revenue", start, end, ctx, grain=grain)
@@ -353,8 +407,11 @@ def dashboard(
         },
         "top_categories": {
             "measure_used": categories["measure_used"],
-            "segments": categories["breakdown"][:10],
+            "segments": (categories["breakdown"] or [])[:10],
         },
-        "regions": {"measure_used": regions["measure_used"], "segments": regions["breakdown"]},
+        "regions": {
+            "measure_used": regions["measure_used"],
+            "segments": regions["breakdown"] or [],
+        },
         "caveats": caveats,
     }

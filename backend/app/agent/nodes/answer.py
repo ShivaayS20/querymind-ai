@@ -20,7 +20,7 @@ from app.agent.prompts.writer import build_messages
 from app.agent.schemas import AnswerDraft
 from app.agent.verify import verify
 from app.llm.base import LLMError
-from app.metrics.engine import catalogue
+from app.metrics.engine import catalogue, item_revenue_caveat
 from app.metrics.registry import get_registry
 from app.rca.engine import Period
 
@@ -116,7 +116,7 @@ def build_evidence(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
         return {"evidence": ev.as_list(), "ml": ml}
     if state.get("adhoc") is not None:
         label = "net revenue" if deps.ds.net_available else "item revenue"
-        row_ids, caveats = adhoc_evidence(ev, state["adhoc"], label)
+        row_ids, caveats = adhoc_evidence(ev, state["adhoc"], label, item_revenue_caveat(deps.ds))
         adhoc = {**state["adhoc"], "row_evidence_ids": row_ids, "caveats": caveats}
         return {"evidence": ev.as_list(), "adhoc": adhoc}
     results = state["results"]
@@ -265,7 +265,14 @@ def rca_code_findings(rca: dict[str, Any], evidence: dict[str, dict]) -> list[di
         return _display(evidence, ids.get(key))
 
     c = rca["cancellations"].get("evidence_ids", {})
-    findings.append({
+    if rca["cancellations"]["status"] == "not_available":
+        findings.append({
+            "text": "Cancellations are not available: "
+                    + "; ".join(rca["cancellations"]["missing"]) + ".",
+            "evidence_ids": [rca["cancellations"]["evidence_id"]], "kind": "caveat",
+        })  # fmt: skip
+    else:
+        findings.append({
         "text": f"Cancelled or unavailable orders: {show(c, 'cancelled1')} "
                 f"({show(c, 'rate1')} of orders placed) worth {show(c, 'cancelled_value1')} "
                 f"in {cur}, against {show(c, 'cancelled0')} ({show(c, 'rate0')}) worth "

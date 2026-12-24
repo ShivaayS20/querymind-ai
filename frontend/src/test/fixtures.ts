@@ -2,6 +2,7 @@
 import type {
   AnomalyResult, AskResponse, Conversation, Dashboard, DatasetDetail, DatasetSummary, EvalRun,
   EvalRunDetail, ForecastRun, MetricResult, Page, QualityReport, RcaResult, RunDetail, RunSummary,
+  SalesPreview,
 } from "../api/types";
 
 const page = <T,>(items: T[]): Page<T> => ({ items, total: items.length, limit: 20, offset: 0 });
@@ -9,7 +10,7 @@ const period = { start: "2018-07-01", end: "2018-07-31" };
 const base = { start: "2018-06-01", end: "2018-06-30" };
 
 export const datasets: DatasetSummary[] = [{
-  dataset_id: 2, name: "Olist", source_profile: "olist_v1", status: "ready",
+  dataset_id: 2, name: "Olist", source_profile: "olist_v1", currency: "BRL", status: "ready",
   created_at: "2026-12-01T10:00:00Z", ready_at: "2026-12-01T10:05:00Z",
   job_status: "succeeded", job_stage: "done",
 }];
@@ -134,3 +135,15 @@ export const rca: RcaResult = {
 
 export const evalRuns: Page<EvalRun> = page([]);
 export const evalRun = null as unknown as EvalRunDetail;
+
+export const salesPreview: SalesPreview = {
+  file: "shop.csv", sheets: [], currency: "INR", notes: [], mapping_problems: [],
+  columns: [{ name: "Bill Date", samples: ["25/01/2024"] }, { name: "Item", samples: ["Tea"] },
+            { name: "Amount", samples: ["120"] }],
+  mapping: { sheet: null, header_row: 1, date_order: "dmy", decimal_comma: false,
+             columns: { order_date: "Bill Date", line_total: "Amount", category: "Item" } },
+  check: { rows: 11, usable_rows: 10, orders: 8, cancelled_orders: 0, sales: 1234.5, cancelled_sales: 0,
+           first_date: "2024-01-01", last_date: "2024-01-31",
+           problems: [{ problem: "summary_row", rows: 1, examples: [{ row: 12, value: "" }] }],
+           notes: [], warnings: [], blocking: null },
+};

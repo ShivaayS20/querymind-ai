@@ -13,11 +13,17 @@ interface Turn {
   latencyMs: number | null;
 }
 
-const EXAMPLES = [
+const OLIST_EXAMPLES = [
   "Why did revenue decrease last month?",
   "Show revenue by region for 2017.",
   "Top 5 product categories by units sold in 2018",
   "What was the cancellation rate in 2017?",
+];
+const SALES_EXAMPLES = [
+  "Why did revenue change last month?",
+  "Show revenue by category for last month.",
+  "Top 5 products by revenue last month",
+  "What was the average order value last month?",
 ];
 const HISTORY_PAGE = 100;
 const HISTORY_SHOWN = 30;
@@ -117,7 +123,9 @@ function useElapsed(running: boolean): number {
 }
 
 export function Analyst() {
-  const { datasetId } = useApp();
+  const { datasets, datasetId } = useApp();
+  const isSalesFile = datasets.find((d) => d.dataset_id === datasetId)?.source_profile === "sales_v1";
+  const examples = isSalesFile ? SALES_EXAMPLES : OLIST_EXAMPLES;
   const conversations = useAsync(() => (datasetId ? loadConversations(datasetId) : null), [datasetId]);
   const benchmark = useAsync(loadBenchmarkRunIds, []);
   const benchmarkIds = useMemo(() => benchmark.data ?? new Set<string>(), [benchmark.data]);
@@ -197,7 +205,7 @@ export function Analyst() {
             <Empty title="What would you like to know?">
               Each answer shows the figures behind it and the SQL that produced them.
               <div className="suggestions">
-                {EXAMPLES.map((q) => (
+                {examples.map((q) => (
                   <button key={q} type="button" className="secondary small" onClick={() => setQuestion(q)}>{q}</button>
                 ))}
               </div>

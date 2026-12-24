@@ -143,6 +143,8 @@ tr.total td { font-weight: 600; }
 .bar.diverging::before { content: ""; position: absolute; left: 50%; top: -5px; bottom: -5px; width: 1px; background: var(--line-strong); }
 .table-foot { padding: var(--s2) 10px 0; font-size: 12px; color: var(--muted); }
 
+td select { width: 100%; min-width: 150px; max-width: 260px; }
+
 /* Text and status */
 .muted { color: var(--muted); }
 .small { font-size: 12px; }

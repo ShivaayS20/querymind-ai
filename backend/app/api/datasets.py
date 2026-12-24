@@ -12,7 +12,7 @@ from app.api.deps import AnyOwnedDataset, CurrentUser
 from app.api.errors import ApiError
 from app.config import get_settings
 from app.db import app_engine
-from app.ingestion.upload import handle_upload
+from app.ingestion.upload import handle_upload, preview_sales_file
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 
@@ -54,9 +54,22 @@ async def upload_dataset(
     files: Annotated[list[UploadFile], File()],
     name: Annotated[str, Form()],
     profile: Annotated[str, Form()] = "olist_v1",
+    mapping: Annotated[str | None, Form()] = None,
+    currency: Annotated[str | None, Form()] = None,
 ) -> JSONResponse:
-    dataset_id, job_id = await handle_upload(user.user_id, name, profile, files)
+    dataset_id, job_id = await handle_upload(user.user_id, name, profile, files, mapping, currency)
     return JSONResponse(status_code=202, content={"dataset_id": dataset_id, "job_id": job_id})
+
+
+@router.post("/preview")
+async def preview_dataset(
+    user: CurrentUser,
+    file: Annotated[UploadFile, File()],
+    mapping: Annotated[str | None, Form()] = None,
+    sheet: Annotated[str | None, Form()] = None,
+) -> dict[str, Any]:
+    """Suggested columns for a sales file and what loading it would give; nothing is stored."""
+    return await preview_sales_file(file, mapping, sheet)
 
 
 @router.get("")
@@ -64,8 +77,8 @@ def list_datasets(user: CurrentUser) -> list[dict[str, Any]]:
     with app_engine().connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT d.dataset_id, d.name, d.source_profile, d.status, d.created_at, "
-                "d.ready_at, j.status AS job_status, j.stage AS job_stage "
+                "SELECT d.dataset_id, d.name, d.source_profile, d.currency, d.status, "
+                "d.created_at, d.ready_at, j.status AS job_status, j.stage AS job_stage "
                 "FROM meta.datasets d "
                 "LEFT JOIN LATERAL (SELECT status, stage FROM meta.ingestion_jobs "
                 "  WHERE dataset_id = d.dataset_id ORDER BY job_id DESC LIMIT 1) j ON true "

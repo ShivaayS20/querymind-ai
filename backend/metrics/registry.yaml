@@ -107,7 +107,7 @@ metrics:
     unit: currency
     kind: sum
     measure: none
-    requires: {}
+    requires: {shipping: [present]}
     grains: [day, week, month]
     allowed_dimensions: [category, region, state, customer_type]
     template: |
@@ -276,7 +276,7 @@ metrics:
     unit: ratio
     kind: ratio
     measure: none
-    requires: {}
+    requires: {cancellations: [present]}
     grains: [day, week, month]
     allowed_dimensions: [region, state, customer_type]
     template: |
@@ -295,7 +295,7 @@ metrics:
     unit: currency
     kind: sum
     measure: none
-    requires: {}
+    requires: {cancellations: [present]}
     grains: [day, week, month]
     allowed_dimensions: [region, state]
     template: |
@@ -313,7 +313,7 @@ metrics:
     unit: ratio
     kind: ratio
     measure: none
-    requires: {}
+    requires: {customers: [present]}
     grains: []
     allowed_dimensions: []
     template: |
@@ -336,7 +336,7 @@ metrics:
     unit: ratio
     kind: cohort
     measure: none
-    requires: {}
+    requires: {customers: [present]}
     grains: []
     allowed_dimensions: []
     template: |

@@ -17,11 +17,45 @@ export interface DatasetSummary {
   dataset_id: number;
   name: string;
   source_profile: string;
+  currency: string;
   status: DatasetStatus;
   created_at: string;
   ready_at: string | null;
   job_status: string | null;
   job_stage: string | null;
+}
+
+export interface ImportMapping {
+  sheet: string | null;
+  header_row: number;
+  date_order: "dmy" | "mdy";
+  decimal_comma: boolean;
+  columns: Record<string, string>; // field -> column name in the file
+}
+
+/** POST /datasets/preview: suggested columns, and what loading the file would give. */
+export interface SalesPreview {
+  file: string;
+  sheets: string[];
+  columns: { name: string; samples: string[] }[];
+  mapping: ImportMapping;
+  currency: string | null;
+  notes: string[];
+  mapping_problems: string[];
+  check: {
+    rows: number;
+    usable_rows: number;
+    orders: number;
+    cancelled_orders: number;
+    sales: number;
+    cancelled_sales: number;
+    first_date: string | null;
+    last_date: string | null;
+    problems: { problem: string; rows: number; examples: { row: number; value: string }[] }[];
+    notes: { note: string; rows: number }[];
+    warnings: string[];
+    blocking: string | null;
+  } | null;
 }
 
 export interface IngestionJob {
@@ -361,8 +395,8 @@ export interface RcaResult {
     dimension?: string;
     segments?: RcaSegment[];
   };
-  cancellations: { rate0: number | null; rate1: number | null; cancelled0: number;
-                   cancelled1: number };
+  cancellations: { rate0: number | null; rate1: number | null; cancelled0: number | null;
+                   cancelled1: number | null; status?: string; missing?: string[] };
   refunds: { status: string; missing?: string[] };
   history: { status: string; label?: string; reason?: string };
   caveats: string[];

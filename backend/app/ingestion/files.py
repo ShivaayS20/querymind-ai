@@ -16,7 +16,7 @@ def file_kind(filename: str) -> str | None:
     return suffix.lstrip(".") if suffix in ALLOWED_EXTENSIONS else None
 
 
-def _cell_text(value: object) -> str | None:
+def cell_text(value: object) -> str | None:
     if value is None:
         return None
     if isinstance(value, datetime):
@@ -40,7 +40,7 @@ def _xlsx_rows(path: Path) -> Iterator[list[str | None]]:
     try:
         sheet = workbook.worksheets[0]
         for row in sheet.iter_rows(values_only=True):
-            values = [_cell_text(v) for v in row]
+            values = [cell_text(v) for v in row]
             yield [v if v != "" else None for v in values]
     finally:
         workbook.close()

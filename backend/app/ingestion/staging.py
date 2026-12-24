@@ -6,7 +6,7 @@ from sqlalchemy import Connection, text
 
 from app.config import get_settings
 from app.db import app_engine
-from app.ingestion import profile_olist
+from app.ingestion import load_sales, profile_olist, profile_sales
 from app.ingestion.errors import DeterministicIngestionError
 from app.ingestion.files import iter_rows
 
@@ -17,6 +17,7 @@ def delete_staging_rows(conn: Connection, dataset_id: int) -> None:
             text(f"DELETE FROM staging.{lf.staging_table} WHERE dataset_id = :ds"),
             {"ds": dataset_id},
         )
+    conn.execute(text("DELETE FROM staging.sales_lines WHERE dataset_id = :ds"), {"ds": dataset_id})
 
 
 def _copy_file(conn: Connection, dataset_id: int, lf, path: Path, kind: str) -> int:
@@ -39,6 +40,13 @@ def _copy_file(conn: Connection, dataset_id: int, lf, path: Path, kind: str) -> 
             count += 1
     rows.close()
     return count
+
+
+def _set_rows_read(conn: Connection, file_id: int, rows: int) -> None:
+    conn.execute(
+        text("UPDATE meta.dataset_files SET rows_read = :n WHERE file_id = :id"),
+        {"n": rows, "id": file_id},
+    )
 
 
 def analyze_tables(conn: Connection) -> None:
@@ -67,14 +75,21 @@ def load_staging(dataset_id: int) -> dict[str, int]:
             raise DeterministicIngestionError(f"stored files are missing: {', '.join(missing)}")
 
         delete_staging_rows(conn, dataset_id)
+        profile, options = conn.execute(
+            text("SELECT source_profile, import_options FROM meta.datasets WHERE dataset_id = :ds"),
+            {"ds": dataset_id},
+        ).one()
         for f in files:
+            if profile == profile_sales.PROFILE_NAME:
+                counts[f.logical_table] = load_sales.copy_lines(
+                    conn, dataset_id, upload_dir / f.storage_path, options
+                )
+                _set_rows_read(conn, f.file_id, counts[f.logical_table])
+                continue
             lf = profile_olist.BY_LOGICAL_TABLE[f.logical_table]
             path = upload_dir / f.storage_path
             kind = path.suffix.lstrip(".").lower()
             counts[f.logical_table] = _copy_file(conn, dataset_id, lf, path, kind)
-            conn.execute(
-                text("UPDATE meta.dataset_files SET rows_read = :n WHERE file_id = :id"),
-                {"n": counts[f.logical_table], "id": f.file_id},
-            )
+            _set_rows_read(conn, f.file_id, counts[f.logical_table])
         analyze_tables(conn)
     return counts

@@ -1,6 +1,6 @@
 # QueryMind AI
 
-QueryMind AI explains **why** a business metric changed. You upload business data, such as the Olist e-commerce dataset, and ask a question like *"Why did revenue decrease last month?"*. QueryMind then:
+QueryMind AI explains **why** a business metric changed. You upload a sales file (Excel or CSV, with any column names) or the Olist e-commerce dataset, and ask a question like *"Why did revenue decrease last month?"*. QueryMind then:
 
 1. resolves the question into exact metrics and periods;
 2. runs deterministic, read-only SQL against PostgreSQL;
@@ -22,7 +22,7 @@ More screenshots are in the [demo walkthrough](docs/demo.md).
 ```
 React SPA ──REST/JSON──► FastAPI (one process)
                           ├─ api/          routes, auth, request/response schemas
-                          ├─ ingestion/    upload, Olist profile, validation, job runner
+                          ├─ ingestion/    upload, Olist and sales-file profiles, validation, job runner
                           ├─ metrics/      registry (YAML) → parameterised SQL templates
                           ├─ sqlguard/     sqlglot validator + read-only executor
                           ├─ rca/          bridge, contributions, ranking, drill-down, history
@@ -79,7 +79,9 @@ You need Docker Desktop (with the WSL 2 backend) and Git.
 
 3. **Open http://localhost:5173** and sign in with `DEMO_EMAIL` / `DEMO_PASSWORD` from `.env`.
 
-4. **Get the data.** Download the [Olist Brazilian E-Commerce dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) from Kaggle. Put these six CSVs in `data/olist/`, which is git-ignored:
+4. **Upload a sales file.** On the **Datasets** page choose any Excel or CSV file with one row per sale. QueryMind suggests which column is which and shows the total sales it read; compare that with your own figure, then import. To try it without your own data, use the made-up shop in [`docs/samples/kirana_shop_sales.xlsx`](docs/samples/kirana_shop_sales.xlsx).
+
+5. **Optional: the Olist data.** The benchmark and measured results use it. Download the [Olist Brazilian E-Commerce dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) from Kaggle. Put these six CSVs in `data/olist/`, which is git-ignored:
    - `olist_customers_dataset.csv`
    - `olist_orders_dataset.csv`
    - `olist_order_items_dataset.csv`
@@ -87,7 +89,7 @@ You need Docker Desktop (with the WSL 2 backend) and Git.
    - `olist_products_dataset.csv`
    - `product_category_name_translation.csv`
 
-   Upload them on the **Datasets** page. The dataset moves through `validating → loading → ready`.
+   Upload them on the **Datasets** page, under "Upload the Olist demo files instead". The dataset moves through `validating → loading → ready`.
 
 For a local Python environment instead of the container, create `backend\.venv`, run `pip install -e ".[dev]"`, and set the connection URLs in `.env` to `localhost`.
 
@@ -96,7 +98,7 @@ For a local Python environment instead of the container, create `backend\.venv`,
 | Page | What it shows |
 | --- | --- |
 | Dashboard | KPI tiles (labelled with the measure used) and comparisons with the previous period. Revenue by day, week or month, with anomaly markers. Orders, AOV, top categories and regions. |
-| Datasets | Multi-file upload. Status and job stage, polled every 2 s. Coverage, complete months, capabilities, files, the quality report and reconciliation. Retry. |
+| Datasets | Sales-file upload with column matching and a check before import, or the Olist files. Status and job stage, polled every 2 s. Coverage, complete months, capabilities, files, the quality report and reconciliation. Retry. |
 | AI Analyst | Questions and conversations. The answer comes first, then the key figures and charts, then the evidence (value, period, source query). SQL and execution details are folded away below. |
 | Root Cause | Month pickers with complete months marked. Total change, volume effect and AOV effect, the revenue bridge, contribution tables per dimension, the drill-down and the historical context. |
 | Predictive | The test window (actual vs. predicted vs. baseline), then the future forecast. A table of model and baseline MAE/RMSE, the candidates, and the anomaly list. |
@@ -200,7 +202,9 @@ The same 40 questions were used to find and fix problems between the runs, so th
 - **Free-tier LLM limits.** Gemini's free tier allowed 500 requests per day for this model, plus a per-minute limit. Above that, questions fail with a clear message or fall back to a template answer. Slow calls are retried within a 30 s limit.
 - **Speed depends on the model service.** The SQL for a root-cause answer takes about 4–7 s; the rest is waiting for the model. When the free tier is slow, answers can take over 30 s or fail with a clear message.
 - **The verifier checks numbers, citations and causal words, not rankings.** A sentence can call something "the largest contributor" with a correct number and still be loosely worded.
-- **One data profile.** Ingestion understands the Olist schema (`olist_v1`) only.
+- **Sales files must be one table with one row per sale or item.** Pivoted sheets (months as columns), several files at once and old `.xls` files are not supported. Column matching knows English names; other names are chosen by hand.
+- **Returns in a sales file** (negative rows) are reported but not subtracted. Use a refund column for that.
+- **Sales files were tested with small made-up files,** the largest with 8,680 rows. The benchmark covers Olist only.
 - **Olist has no refunds, discounts or tax,** so net revenue and refund metrics are never available on it.
 - **Query speed.** The analytics views aggregate the whole dataset on each query. On full Olist, a root-cause analysis takes about 4.5–6 s (measured 4.66–5.98 s) and the dashboard about 5.5–7.5 s (measured 5.64 s and 7.45 s). See PROGRESS, "Open items".
 - **Forecasting is a daily-revenue model only.** Ridge and XGBoost with lag features at least 28 days back, a 28-day horizon, retrained on demand. There are no prediction intervals.

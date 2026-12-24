@@ -3,6 +3,7 @@ import { api, getToken, setToken, setUnauthorizedHandler } from "./api/client";
 import type { DatasetSummary, Me } from "./api/types";
 import { AppContext } from "./components/AppContext";
 import { NavIcon } from "./components/NavIcon";
+import { setDatasetFormat } from "./components/format";
 import { Analyst } from "./pages/Analyst";
 import { Audit } from "./pages/Audit";
 import { Dashboard } from "./pages/Dashboard";
@@ -85,6 +86,10 @@ export function App() {
   if (!checked) return null;
   if (!me) return <Login onLogin={loadMe} />;
 
+  const selected = datasets.find((d) => d.dataset_id === datasetId);
+  setDatasetFormat({
+    currency: selected?.currency ?? "BRL", codedRegions: selected?.source_profile !== "sales_v1",
+  });
   const Page = PAGES[page].component;
   return (
     <AppContext.Provider value={{ datasets, datasetId, setDatasetId, refreshDatasets }}>
@@ -120,7 +125,7 @@ export function App() {
             </label>
           </div>
           <main className="content">
-            <Page key={`${page}-${datasetId}`} />
+            <Page key={`${page}-${datasetId}-${selected?.currency}`} />
           </main>
         </div>
       </div>

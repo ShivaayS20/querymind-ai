@@ -15,7 +15,7 @@ from sqlalchemy import Connection, text
 
 from app.config import get_settings
 from app.db import app_engine
-from app.ingestion import profile_olist
+from app.ingestion import load_sales, profile_olist, profile_sales
 from app.ingestion.errors import DeterministicIngestionError
 
 CANONICAL_STATUSES = (
@@ -401,6 +401,12 @@ class Validator:
 def validate(dataset_id: int) -> int:
     """Run every rule in one transaction. Returns the number of issue rows written."""
     with app_engine().begin() as conn:
+        profile = conn.execute(
+            text("SELECT source_profile FROM meta.datasets WHERE dataset_id = :ds"),
+            {"ds": dataset_id},
+        ).scalar_one()
+        if profile == profile_sales.PROFILE_NAME:
+            return load_sales.validate_lines(conn, dataset_id)
         v = Validator(conn, dataset_id)
         v.reset()
         v.exact_duplicates()

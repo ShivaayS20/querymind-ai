@@ -18,6 +18,7 @@ import type {
   RcaResult,
   RunDetail,
   RunSummary,
+  SalesPreview,
 } from "./types";
 
 const TOKEN_KEY = "querymind.token";
@@ -95,6 +96,7 @@ export const api = {
   quality: (id: number) => request<QualityReport>("GET", `${ds(id)}/quality`),
   upload: (form: FormData) =>
     request<{ dataset_id: number; job_id: number }>("POST", "/datasets", { form }),
+  previewSales: (form: FormData) => request<SalesPreview>("POST", "/datasets/preview", { form }),
   retry: (id: number) => request<{ job_id: number }>("POST", `${ds(id)}/retry`),
 
   dashboard: (id: number, start: string, end: string, grain: string) =>

@@ -110,11 +110,17 @@ def _catalogue(catalogue: list[dict[str, Any]]) -> str:
 def _dataset(ds: DatasetInfo) -> str:
     months = [m.strftime("%Y-%m") for m in sorted(ds.complete_months)]
     span = f"{months[0]} to {months[-1]} ({len(months)} months)" if months else "none"
+    products = (
+        ""
+        if ds.source_profile == "olist_v1"
+        else "\nproducts: a question about single products or items is adhoc; the category "
+        "dimension holds groups of products"
+    )
     return (
         f"coverage: {ds.coverage_start} to {ds.coverage_end}\n"
         f"complete months: {span}\n"
         f"capabilities: {json.dumps(ds.capabilities, sort_keys=True)}\n"
-        f"currency: {ds.currency}"
+        f"currency: {ds.currency}{products}"
     )
 
 

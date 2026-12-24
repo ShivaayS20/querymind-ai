@@ -14,7 +14,7 @@ def test_app_rw_can_analyze_staging_and_core(app_conn) -> None:
             "AND last_analyze IS NOT NULL"
         )
     ).scalar_one()
-    assert analyzed == 12
+    assert analyzed == 13
 
 
 def test_analyst_cannot_call_it(analyst_conn) -> None:

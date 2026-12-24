@@ -24,7 +24,6 @@ from app.agent.nodes import Deps, audit_ctx, usage_update
 from app.agent.prompts.sql import build_messages
 from app.agent.schemas import SqlDraft
 from app.audit.store import ID_COLUMNS
-from app.metrics.engine import ITEM_REVENUE_CAVEAT
 from app.sqlguard import executor
 
 MAX_SQL_ATTEMPTS = 3  # the first query plus 2 repairs
@@ -105,7 +104,7 @@ def _text(value: Any) -> str:
 
 
 def adhoc_evidence(
-    ev: EvidenceBuilder, adhoc: dict[str, Any], revenue_label: str
+    ev: EvidenceBuilder, adhoc: dict[str, Any], revenue_label: str, item_caveat: str
 ) -> tuple[list[list[str]], list[str]]:
     """Evidence items for the rows; returns the ids per row and the caveats."""
     columns = adhoc["columns"]
@@ -135,7 +134,7 @@ def adhoc_evidence(
         row_ids.append(ids)
     caveats = []
     if uses_revenue and revenue_label == "item revenue":
-        caveats.append(ITEM_REVENUE_CAVEAT)
+        caveats.append(item_caveat)
     if adhoc["row_count"] > EVIDENCE_ROWS:
         caveats.append(
             "The query returned more rows than the evidence covers; "

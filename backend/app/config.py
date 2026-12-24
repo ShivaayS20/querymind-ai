@@ -37,6 +37,7 @@ class Settings(BaseSettings):
 
     # --- validation and reconciliation thresholds (spec 6.4) ---
     max_cast_failure_rate: float = 0.01
+    sales_max_bad_row_rate: float = 0.05  # sales_v1: rows without a readable date or amount
     reconciliation_tolerance: float = 0.05
     reconciliation_max_mismatch_order_rate: float = 0.01
     reconciliation_max_mismatch_amount_rate: float = 0.005

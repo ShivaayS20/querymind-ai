@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import { useApp } from "../components/AppContext";
 import { Chart } from "../components/Plot";
 import { Badge, Caveats, ErrorBox, Loading, NeedsDataset } from "../components/Status";
-import { byUnit, currencySymbol, money, monthEnd, percent, periodText, segmentName } from "../components/format";
+import { byUnit, currencySymbol, comparablePeriod, money, percent, periodText, segmentName } from "../components/format";
 import { BarTable, Card, PageHeader, Stat, Stats } from "../components/ui";
 import { useAsync } from "../components/useAsync";
 import type { Kpi, Segment } from "../api/types";
@@ -24,6 +24,7 @@ function KpiNote({ kpi, currency }: { kpi: Kpi; currency: string }) {
 }
 
 function SegmentTable({ name, segments, currency }: { name: string; segments: Segment[]; currency: string }) {
+  if (!segments.length) return <p><span className="na">Not recorded</span> This dataset has no {name} data.</p>;
   return (
     <BarTable columns={[segmentName(name), "Revenue"]} barLabel="" limit={10}
               rows={segments.map((x) => ({
@@ -39,15 +40,13 @@ export function Dashboard() {
   const [end, setEnd] = useState("");
   const [grain, setGrain] = useState("day");
 
-  // Default range: the last six complete months (or the coverage if there are fewer).
+  // Default range: up to six complete months that can be compared with the period before them.
   useEffect(() => {
     const d = detail.data;
     if (!d) return;
-    const months = d.complete_months ?? [];
-    const last = months[months.length - 1];
-    const first = months[Math.max(0, months.length - 6)];
-    setStart(first ?? d.coverage_start ?? "");
-    setEnd(last ? monthEnd(last) : (d.coverage_end ?? ""));
+    const [from, to] = comparablePeriod(d.complete_months ?? [], d.coverage_start) ?? [];
+    setStart(from ?? d.coverage_start ?? "");
+    setEnd(to ?? d.coverage_end ?? "");
   }, [detail.data]);
 
   const ready = Boolean(datasetId && start && end);
@@ -69,7 +68,8 @@ export function Dashboard() {
   return (
     <section className="stack">
       <PageHeader title="Dashboard"
-                  description={d ? `${period}, compared with ${periodText(d.previous_period)}` : "Key sales metrics for the selected period"}>
+                  description={d ? (d.kpis.some((k) => k.change !== null)
+                    ? `${period}, compared with ${periodText(d.previous_period)}` : period) : "Key sales metrics for the selected period"}>
         <label>From <input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
         <label>To <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
         <label>

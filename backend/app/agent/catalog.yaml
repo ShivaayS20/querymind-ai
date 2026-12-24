@@ -53,6 +53,16 @@ views:
       installments: number of installments
       amount: amount paid
 
+# Descriptions that replace the ones above for a sales_v1 dataset (one uploaded sales file).
+sales_v1_columns:
+  status: order status (delivered or canceled)
+  category: a GROUP of products (for example Snacks), as written in the file; not a single product
+  product_id: the name of a single product or item, as written in the file; group by this column when the question asks about products or items
+  region: region, branch, store or city, as written in the file (compare with ILIKE)
+  state: state or province, as written in the file (compare with ILIKE)
+  shipping: delivery charge on the order
+  line_shipping: delivery charge on the line
+
 rules:
   - Query only the views above. RLS already limits rows to the current dataset; never filter on dataset_id.
   - For sales figures filter on is_valid. For revenue use the revenue column.

@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-CURRENCY_SYMBOLS = {"BRL": "R$"}
+CURRENCY_SYMBOLS = {"BRL": "R$", "INR": "₹", "USD": "$", "EUR": "€", "GBP": "£"}
 MILLION = Decimal(1_000_000)
 
 

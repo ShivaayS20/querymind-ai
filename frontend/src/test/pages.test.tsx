@@ -1,5 +1,5 @@
 // Smoke tests: every page renders against a mocked API client without crashing.
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as f from "./fixtures";
@@ -24,6 +24,7 @@ vi.mock("../api/client", () => {
       dataset: ok(f.detail),
       quality: ok(f.quality),
       upload: ok({ dataset_id: 3, job_id: 3 }),
+      previewSales: ok(f.salesPreview),
       retry: ok({ job_id: 4 }),
       dashboard: ok(f.dashboard),
       metric: ok(f.metric),
@@ -86,6 +87,36 @@ describe("pages render with a mocked API", () => {
     withDataset(<Datasets />);
     expect(screen.getByText("Upload the Olist CSV files")).toBeTruthy();
     expect(await screen.findByText("Olist")).toBeTruthy();
+  });
+
+  it("Sales upload matches columns, shows the check and sends the confirmed mapping", async () => {
+    const { api } = await import("../api/client");
+    withDataset(<Datasets />);
+    fireEvent.change(screen.getByLabelText("Sales file"), {
+      target: { files: [new File(["x"], "shop.csv")] },
+    });
+    expect(((await screen.findByLabelText("Sale date")) as HTMLSelectElement).value).toBe("Bill Date");
+    expect(screen.getByText("₹ 1,234.50")).toBeTruthy();
+    expect(screen.getByText("Total rows")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "" } });
+    await waitFor(() => expect((screen.getByText("Import") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText("Import"));
+    await waitFor(() => expect(api.upload).toHaveBeenCalled());
+    const form = vi.mocked(api.upload).mock.calls[0]![0];
+    expect(form.get("profile")).toBe("sales_v1");
+    expect(form.get("currency")).toBe("INR");
+    expect(form.get("name")).toBe("shop");
+  });
+
+  it("Sales upload cannot import a file that fails the check", async () => {
+    const { api } = await import("../api/client");
+    vi.mocked(api.previewSales).mockResolvedValueOnce({
+      ...f.salesPreview, check: { ...f.salesPreview.check!, blocking: "No row has a readable date." },
+    });
+    withDataset(<Datasets />);
+    fireEvent.change(screen.getByLabelText("Sales file"), { target: { files: [new File(["x"], "a.csv")] } });
+    expect(await screen.findByText("No row has a readable date.")).toBeTruthy();
+    expect((screen.getByText("Import") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("AI Analyst shows the conversation list", async () => {

@@ -487,6 +487,31 @@ This file is updated at the end of every day. Status values: Not started · In p
 
 **Result: 15 of 16 met before this push.** Item 2 is met once the CI run of this commit is green.
 
+## After Day 10 — Upload any sales file (2026-12-24)
+
+One Excel or CSV sales file with any column names can now be uploaded (profile `sales_v1`, spec §6.5). The Olist upload is unchanged.
+
+- [x] Preview with suggested columns, currency, date order and a full check; nothing is stored until import
+- [x] Migration `0007_sales_profile`: `staging.sales_lines`, `datasets.import_options`, `order_items.line_amount`, `orders.region`, `orders.state`; the views read them with `COALESCE`
+- [x] Metrics and breakdowns that need a missing column answer "not available"
+- [x] Amounts in the dataset's own currency on every page and in answers
+- [x] Tests: **609 / 0 backend**, **24 / 0 frontend**, Ruff, type check and build clean
+
+**Checked in the running app** with `docs/samples/kirana_shop_sales.xlsx`, a made-up shop (8,680 item rows, January to August 2025):
+- All 10 columns were matched without help. The preview total, ₹ 3,227,195 over 4,783 orders, equals a separate calculation from the file.
+- "Why did revenue decrease in August 2025?" and "What were the top 5 products by revenue in 2025?" returned verified answers; the monthly totals and all five product totals equal the separate calculation.
+- The forecast on this file: Ridge MAE 2,596.84 against 3,219.70 for the baseline (test window 2025-07-07 to 2025-08-31). The data is generated, so this says nothing about real shops.
+
+**Found and fixed during that check**
+- The product question was answered with categories, because the column description was unclear. The figures were right but the ranking was of the wrong thing, which the verifier cannot detect.
+- A product with some blank categories was split in two, so its total was too low.
+- The dashboard compared with months before the file starts (+217.9%). It now gives no change in that case, and opens on the latest months that can be compared. The monthly history also leaves those months out instead of showing zero.
+- Charts on the AI Analyst and Predictive pages always used R$.
+
+**Olist is unaffected:** the prompts for an Olist dataset are identical to the previous version (same hash), so the benchmark was not run again. A dashboard request took 7.2 s, within the earlier range.
+
+**Deviation:** the spec had one profile; §5.3, §6.5 and the API table were extended for this one. No new dependency.
+
 ## Deviations from spec
 
 - **Role defaults and the `set_config` privilege are set in `backend/db-init/01-init.sh`, not in the Alembic migration** (Day 1 lists them under migrations). `ALTER ROLE … SET` needs CREATEROLE, and changing `set_config`'s ACL needs the function owner (the superuser). `qm_owner` is deliberately neither. Spec §5.1 allows `postgres` for one-time setup. The `set_config` revoke is applied to `template1` before the app database is created, so every database created later (including test databases) inherits it.
