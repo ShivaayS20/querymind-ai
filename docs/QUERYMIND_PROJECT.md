@@ -401,7 +401,8 @@ It returns a Pydantic-validated object with these fields:
 - `periods`: a structured spec, such as `{kind: relative, unit: month, offset: -1}` or explicit dates;
 - `dimensions`: an enum;
 - `filters`: dimension and value pairs;
-- `clarification` (optional).
+- `clarification` (optional);
+- `missing_data` (optional): something no profile records, such as profit, cost or stock. The answer then says so, no query runs, and no other metric is offered in its place.
 
 Validation rules:
 

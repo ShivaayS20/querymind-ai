@@ -512,6 +512,34 @@ One Excel or CSV sales file with any column names can now be uploaded (profile `
 
 **Deviation:** the spec had one profile; §5.3, §6.5 and the API table were extended for this one. No new dependency.
 
+## After Day 10 — Faster root-cause queries and missing-data answers (2026-12-25)
+
+- [x] **Wrong answer:** "What is my profit?" returned total revenue. The classifier now names data the file never records (profit, cost, stock, marketing and others); the answer says so and no query runs (spec §9.1)
+- [x] **Known flaws in two libraries:** FastAPI 0.115.6 → 0.168.4 (Starlette 0.41.3 → 1.11.2), python-multipart 0.0.20 → 0.0.37, and pytest 8.3.4 → 9.0.3 (dev). `pip-audit` now reports none
+- [x] **Root-cause queries close to the 5-second database limit:** the drill-down SQL read every order's lines and PostgreSQL misjudged its filters. It now reads only the compared months, in two materialized steps
+
+**Checked in the running app:** 12 questions with the real model. All 7 about missing data were refused by name, in English and Hinglish; the 5 ordinary ones were answered.
+
+**Benchmark** (the classifier and SQL prompts changed, so it was run again; `gemini-3.1-flash-lite`, 2026-12-25)
+
+| Run | Result | What happened |
+| --- | --- | --- |
+| 9 | 35 / 40 | 4 root-cause questions hit the 5-second database limit. 1 question the data can answer was refused, caused by the first wording of the missing-data rule |
+| 10 | 39 / 40 | The rule was narrowed; 1 root-cause question hit the database limit |
+| 11 | 10 / 10 | Root-cause questions only, after the SQL fix; the prompts are the same as in run 10 |
+
+There is no complete 40-question run after the SQL fix.
+
+**Drill-down SQL:** for four Olist and two shop month pairs, the full root-cause results are identical before and after (44,093 lines of JSON, without audit query numbers). The slowest query went from 2.9–3.2 s to 0.8–1.1 s on Olist in that comparison; under the normal limit the old version had also timed out. On the small shop file an analysis takes longer, 0.9–1.8 s before and 2.6 s after.
+
+Tried and rejected: the date filter alone (worse: the planner switched to nested loops), and extended statistics on the order date (Olist faster, but the shop dataset then timed out).
+
+**Several visitors at once:** with four Olist analyses at the same time, two failed because Docker gives PostgreSQL only 64 MB of shared memory. `docker-compose.yml` now sets 256 MB, and all of them pass.
+
+**Tests:** 615 backend tests pass, Ruff clean.
+
+No new dependency.
+
 ## Deviations from spec
 
 - **Role defaults and the `set_config` privilege are set in `backend/db-init/01-init.sh`, not in the Alembic migration** (Day 1 lists them under migrations). `ALTER ROLE … SET` needs CREATEROLE, and changing `set_config`'s ACL needs the function owner (the superuser). `qm_owner` is deliberately neither. Spec §5.1 allows `postgres` for one-time setup. The `set_config` revoke is applied to `template1` before the app database is created, so every database created later (including test databases) inherits it.

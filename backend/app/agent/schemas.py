@@ -16,6 +16,12 @@ from app.metrics.registry import get_registry
 
 IntentName = Literal["metric_lookup", "rca", "adhoc", "forecast", "anomaly", "unsupported"]
 Dimension = Literal["category", "region", "state", "customer_type"]
+# Things people ask a sales dataset for that no profile records. The model may only name one
+# of these; the sentence the user sees is written by code.
+MissingData = Literal[
+    "profit", "cost", "stock", "marketing", "targets", "staff", "competitors", "reviews",
+    "website_traffic",
+]  # fmt: skip
 DIMENSIONS: tuple[str, ...] = ("category", "region", "state", "customer_type")
 
 
@@ -47,6 +53,7 @@ class IntentBase(BaseModel):
     dimensions: list[Dimension] = Field(default_factory=list, max_length=4)
     filters: list[Filter] = Field(default_factory=list, max_length=4)
     clarification: str | None = Field(default=None, max_length=500)
+    missing_data: MissingData | None = None
 
 
 @lru_cache

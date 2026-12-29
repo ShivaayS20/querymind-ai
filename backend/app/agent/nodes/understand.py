@@ -23,7 +23,10 @@ def classify_intent(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
     )
     intent, usage = deps.llm.generate_structured(messages, intent_model())
     data = intent.model_dump(mode="json")
-    route = "clarification" if data.get("clarification") else data["intent"]
+    if data.get("missing_data"):
+        route = "unsupported"  # never a figure for something the dataset does not hold
+    else:
+        route = "clarification" if data.get("clarification") else data["intent"]
     return {"intent": data, "route": route, **usage_update(state, usage)}
 
 

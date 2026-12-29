@@ -145,3 +145,22 @@ def test_step_limit_is_enforced(synthetic: SyntheticIds, app_conn) -> None:
     assert [s["status"] for s in steps] == ["ok", "ok", "ok", "failed"]
     assert "StepLimitExceeded" in steps[-1]["error"]
     assert run_row(app_conn, result["run_id"])["status"] == "failed"
+
+
+def test_missing_data_is_named_and_no_figure_is_given(ask, synthetic: SyntheticIds, app_conn):
+    # Even if the model also names a metric or asks back, no query may run.
+    reply = intent("metric_lookup", metric_keys=["revenue"], missing_data="profit",
+                   clarification="Which period?")  # fmt: skip
+    result, _ = ask(synthetic.a, "What is my profit?", reply)
+    assert result["route"] == "unsupported"
+    assert "Profit is not available" in result["answer"]["summary"]
+    assert query_rows(app_conn, result["run_id"]) == []
+
+
+def test_every_missing_data_topic_has_a_message() -> None:
+    from typing import get_args
+
+    from app.agent.nodes.answer import MISSING_DATA_TEXT
+    from app.agent.schemas import MissingData
+
+    assert set(MISSING_DATA_TEXT) == set(get_args(MissingData))

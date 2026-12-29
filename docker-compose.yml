@@ -3,6 +3,8 @@ name: querymind
 services:
   db:
     image: postgres:16
+    # Docker's default of 64 MB is too small when several analyses run at once.
+    shm_size: 256mb
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: postgres

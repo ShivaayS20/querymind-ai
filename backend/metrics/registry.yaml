@@ -397,15 +397,17 @@ rca_templates:
   # Line grain: category, and every drill-down. With net revenue, an order's refunds are
   # allocated to its lines in proportion to line item revenue, so segments sum to the total.
   # n = orders with at least one line in the segment.
+  # Both steps are MATERIALIZED on purpose: PostgreSQL cannot estimate the date and segment
+  # filters on the views, and inlined it chose plans that ran into the 5-second timeout.
   segments_line: |
-    WITH o AS (
+    WITH o AS MATERIALIZED (
       SELECT order_id, item_revenue AS o_item, refunds AS o_refunds, net_revenue AS o_net
       FROM analytics.order_facts
       WHERE is_valid
         AND (order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)
              OR order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE))
     ),
-    l AS (
+    l AS MATERIALIZED (
       SELECT f.order_id, f.order_date, f.category, f.region, f.state, f.is_first_order,
              CASE WHEN o.o_net IS NULL THEN f.line_item_revenue
                   ELSE f.line_item_revenue - f.line_discount
@@ -414,6 +416,9 @@ rca_templates:
       FROM analytics.order_line_facts AS f
       JOIN o ON o.order_id = f.order_id
       WHERE f.is_valid
+        -- Already true for every order in o; repeated so only these orders' lines are read.
+        AND (f.order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)
+             OR f.order_date BETWEEN CAST(:base_start AS DATE) AND CAST(:base_end AS DATE))
     )
     SELECT {group} AS segment,
       SUM(l.rev) FILTER (WHERE l.order_date BETWEEN CAST(:cur_start AS DATE) AND CAST(:cur_end AS DATE)) AS r1,

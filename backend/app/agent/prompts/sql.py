@@ -12,6 +12,8 @@ Rules:
   over the views that best matches the analytical part, or a SELECT of zero rows.
 - Use only the views and columns in the context. No other schemas, no functions that read
   settings or files, no parameters, no comments, no semicolons.
+- When no column holds what is asked (for example profit, cost or stock), never use another
+  column in its place: return a SELECT of zero rows.
 - Compute any ratio, share or average inside the SQL so the result rows hold the final
   numbers; the answer can only quote values that appear in the rows.
 

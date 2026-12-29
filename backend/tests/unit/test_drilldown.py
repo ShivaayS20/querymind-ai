@@ -5,7 +5,8 @@ from decimal import Decimal
 import pytest
 
 from app.rca.engine import drill_decision
-from app.rca.templates import DRILL_CHILD
+from app.rca.templates import DRILL_CHILD, get_rca_templates, render_segments
+from app.sqlguard.validator import validate
 
 D = Decimal
 SHARE, RATIO = D("0.40"), D("0.05")
@@ -50,3 +51,12 @@ def test_drill_children() -> None:
         "customer_type": "category",
         "state": "category",
     }
+
+
+@pytest.mark.parametrize("parent", DRILL_CHILD)
+def test_drill_down_sql_reads_only_the_compared_periods(parent: str) -> None:
+    """The date filter and both MATERIALIZED steps must survive sqlguard: without them a
+    drill-down on full Olist came close to the statement timeout, or over it."""
+    sql = validate(render_segments(get_rca_templates(), DRILL_CHILD[parent], parent)).sql
+    assert sql.count("AS MATERIALIZED (") == 2
+    assert "f.order_date BETWEEN" in sql

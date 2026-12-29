@@ -184,11 +184,11 @@ These numbers come only from recorded runs on the full Olist dataset (dataset 2)
 | Cross-dataset isolation | 0 rows from another dataset in the isolation and RLS tests | `tests/integration/test_isolation.py`, `test_rls.py` |
 | Forecast (test window 2018-07-07 → 2018-08-31) | Ridge selected (validation MAE 7,330.88 vs. XGBoost 8,407.32). Test MAE 10,576.53 / RMSE 12,738.36 vs. seasonal-naive baseline MAE 14,290.96 / RMSE 18,214.31. **The model beats the baseline on both.** | forecast_run_id 1, audit run `6d6c4747-89b9-47ce-9d27-6bb9949aafbb` |
 | RCA, Aug 2018 vs Jul 2018 | R$ 878,044.27 → R$ 848,860.10 (−R$ 29,184.17). Volume effect +R$ 25,668.66, AOV effect −R$ 54,852.83. Largest contributor: region NE, −R$ 56,356.07 | `POST /api/datasets/2/rca`, also matched by the benchmark's hand-written SQL |
-| Backend tests | 545 passed, 0 failed | `pytest -q`, 2026-12-24 |
+| Backend tests | 615 passed, 0 failed | `pytest -q`, 2026-12-30 |
 | Line coverage | metrics 93% · rca 94% · sqlguard 99% · ingestion 93% · ml 99% · agent/verify 98% (all of `app/`: 95%) | `pytest -q --cov=app`, 2026-12-24 |
-| Frontend | type check clean, build passes, 19 of 19 tests pass | `npm ci`, `npm run typecheck`, `npm run build`, `npm test`, 2026-12-24 |
-| Benchmark (40 questions) | latest complete run (run 8): **40 / 40** · earlier runs: 24, 35, 40, 29 (the last 11 hit the free tier's daily limit), 40, 39; run 7 was stopped before any question finished. The prompts were improved on these same questions, so this is not an independent test | eval runs 1–8, `gemini-3.1-flash-lite`, 2026-12-22 to 2026-12-24 |
-| SQL execution success | 94 / 94 (100%); 100% in every run | eval run 8 |
+| Frontend | type check clean, build passes, 24 of 24 tests pass | `npm run typecheck`, `npm run build`, `npm test`, 2026-12-30 |
+| Benchmark (40 questions) | run 8: **40 / 40** · latest complete run (run 10): **39 / 40** · earlier runs: 24, 35, 40, 29 (the last 11 hit the free tier's daily limit), 40, 39; run 7 was stopped before any question finished. After the 2026-12-25 changes: run 9 35, run 10 39 (root-cause questions stopped by the database time limit; one wrong refusal in run 9), then run 11 with only the 10 root-cause questions after the fix: 10 / 10. The prompts were improved on these same questions, so this is not an independent test | eval runs 1–11, `gemini-3.1-flash-lite`, 2026-12-22 to 2026-12-25 |
+| SQL execution success | 94 / 94 (100%); 100% in runs 1–8 and 11; runs 9 and 10 had 4 and 1 timeouts | eval run 8 |
 | Numeric correctness | metric 15 / 15 · root cause 10 / 10 · ad-hoc 10 / 10 | eval run 8 |
 | Unsupported claims | 0 of 190 first-draft claims (run 5: 9 of 196); **0** in final answers in every run | eval runs 5, 8 |
 | Unavailable-data questions | 5 / 5 | eval run 8 |

@@ -28,6 +28,19 @@ MAX_SEGMENTS = 10
 MAX_ANSWER_ATTEMPTS = 2  # the first draft plus one regeneration
 WRITER_FACTORS = 5  # contributors and offsets given to the writer for an RCA
 
+# What the user reads when the classifier names something no dataset records.
+MISSING_DATA_TEXT = {
+    "profit": "Profit is not available: this dataset has sales but no costs",
+    "cost": "Costs are not recorded in this dataset",
+    "stock": "Stock levels are not recorded in this dataset",
+    "marketing": "Marketing and campaign data is not recorded in this dataset",
+    "targets": "Targets and budgets are not recorded in this dataset",
+    "staff": "Staff data is not recorded in this dataset",
+    "competitors": "Competitor data is not recorded in this dataset",
+    "reviews": "Reviews and ratings are not recorded in this dataset",
+    "website_traffic": "Website traffic is not recorded in this dataset",
+}
+
 
 class TemplateVerificationError(RuntimeError):
     """The deterministic fallback failed verification; the run fails instead."""
@@ -476,10 +489,15 @@ def respond(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
         }
     else:
         available = [m["display_name"] for m in catalogue(deps.ds) if m["available"]]
-        reason = {
-            "rca_metric": "Root-cause analysis covers revenue only. ",
-            "ml_metric": "Forecasts and anomaly checks cover daily revenue only. ",
-        }.get(intent.get("unsupported_reason"), "I can't answer that question. ")
+        missing = MISSING_DATA_TEXT.get(intent.get("missing_data") or "")
+        reason = (
+            f"{missing}, so I can't answer that. "
+            if missing
+            else {
+                "rca_metric": "Root-cause analysis covers revenue only. ",
+                "ml_metric": "Forecasts and anomaly checks cover daily revenue only. ",
+            }.get(intent.get("unsupported_reason"), "I can't answer that question. ")
+        )
         answer = {
             "summary": reason + "I can answer questions about: " + ", ".join(available) + ".",
             "findings": [],
