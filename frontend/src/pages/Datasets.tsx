@@ -57,6 +57,7 @@ function OlistUpload({ onUploaded }: { onUploaded: (id: number) => void }) {
 function DatasetDetailView({ id, onChanged }: { id: number; onChanged: () => void }) {
   const detail = useAsync(() => api.dataset(id), [id]);
   const quality = useAsync(() => api.quality(id), [id]);
+  const { readOnly } = useApp();
   const [retryError, setRetryError] = useState<string | null>(null);
   const d = detail.data;
 
@@ -117,7 +118,7 @@ function DatasetDetailView({ id, onChanged }: { id: number; onChanged: () => voi
             ) : "–"}
           </dd>
         </dl>
-        {d.status === "failed" && (
+        {d.status === "failed" && !readOnly && (
           <p className="table-foot">
             <button type="button" onClick={retry}>Retry ingestion</button>
           </p>
@@ -198,7 +199,7 @@ function DatasetDetailView({ id, onChanged }: { id: number; onChanged: () => voi
 }
 
 export function Datasets() {
-  const { datasets, datasetId, refreshDatasets, setDatasetId } = useApp();
+  const { datasets, datasetId, readOnly, refreshDatasets, setDatasetId } = useApp();
   const [selected, setSelected] = useState<number | null>(null);
 
   // Poll the list every 2 s while any dataset is still being ingested.
@@ -217,11 +218,20 @@ export function Datasets() {
   return (
     <section className="stack">
       <PageHeader title="Datasets" description="Upload sales data and review how it was loaded and checked." />
-      <SalesUpload onUploaded={uploaded} />
-      <details>
-        <summary className="muted">Upload the Olist demo files instead</summary>
-        <div className="table-foot"><OlistUpload onUploaded={uploaded} /></div>
-      </details>
+      {readOnly ? (
+        <p className="muted">
+          The demo is view-only, so uploads are switched off. Select a dataset to see how its file was
+          loaded and checked.
+        </p>
+      ) : (
+        <>
+          <SalesUpload onUploaded={uploaded} />
+          <details>
+            <summary className="muted">Upload the Olist demo files instead</summary>
+            <div className="table-foot"><OlistUpload onUploaded={uploaded} /></div>
+          </details>
+        </>
+      )}
       {datasets.length === 0 ? <Empty title="No datasets yet">Upload a sales file to begin.</Empty> : (
         <Card title="All datasets" note="select one to see its files and checks">
           <div className="table-wrap">

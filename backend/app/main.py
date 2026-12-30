@@ -12,7 +12,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.agent.schemas import intent_model
 from app.api import ask, auth, datasets, evaluation, history, metrics, ml, rca
+from app.api.deps import DEMO_MESSAGE
 from app.api.errors import error_response, install_error_handlers
+from app.api.security import decode_token
 from app.config import get_settings
 from app.db import analyst_engine, app_engine
 from app.ingestion import runner as runner_module
@@ -38,7 +40,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     await runner.stop()
 
 
-app = FastAPI(title="QueryMind AI", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="QueryMind AI",
+    version="0.1.0",
+    lifespan=lifespan,
+    # The interactive API docs are for development, not for a public demo.
+    openapi_url=None if get_settings().demo_mode else "/openapi.json",
+)
 install_error_handlers(app)
 app.include_router(auth.router)
 app.include_router(datasets.router)
@@ -55,8 +63,15 @@ _MULTIPART_SLACK = 1024 * 1024
 
 @app.middleware("http")
 async def reject_oversized_uploads(request: Request, call_next):
-    """Refuse an upload whose declared size is over the limit before reading the body."""
-    if request.method == "POST" and request.url.path == "/api/datasets":
+    """Refuse an upload before reading its body: over the size limit, not signed in, or from a
+    demo visitor. The routes check the last two again."""
+    if request.method == "POST" and request.url.path in ("/api/datasets", "/api/datasets/preview"):
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        data = decode_token(token) if scheme.lower() == "bearer" else None
+        if data is None:
+            return error_response(401, "authentication required")
+        if data.visitor is not None:
+            return error_response(403, DEMO_MESSAGE)
         declared = request.headers.get("content-length")
         limit = get_settings().upload_max_total_bytes + _MULTIPART_SLACK
         if declared and declared.isdigit() and int(declared) > limit:

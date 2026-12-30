@@ -8,7 +8,7 @@ from fastapi import APIRouter, File, Form, Response, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api.deps import AnyOwnedDataset, CurrentUser
+from app.api.deps import AnyOwnedDataset, CurrentUser, FullUser
 from app.api.errors import ApiError
 from app.config import get_settings
 from app.db import app_engine
@@ -50,7 +50,7 @@ def _upload_dir_of(conn, dataset_id: int) -> Path | None:
 
 @router.post("", status_code=202)
 async def upload_dataset(
-    user: CurrentUser,
+    user: FullUser,
     files: Annotated[list[UploadFile], File()],
     name: Annotated[str, Form()],
     profile: Annotated[str, Form()] = "olist_v1",
@@ -63,7 +63,7 @@ async def upload_dataset(
 
 @router.post("/preview")
 async def preview_dataset(
-    user: CurrentUser,
+    user: FullUser,
     file: Annotated[UploadFile, File()],
     mapping: Annotated[str | None, Form()] = None,
     sheet: Annotated[str | None, Form()] = None,
@@ -159,7 +159,7 @@ def get_quality(dataset: AnyOwnedDataset) -> dict[str, Any]:
 
 
 @router.post("/{dataset_id}/retry", status_code=202)
-def retry_dataset(dataset: AnyOwnedDataset) -> dict[str, Any]:
+def retry_dataset(dataset: AnyOwnedDataset, _: FullUser) -> dict[str, Any]:
     dataset_id = dataset["dataset_id"]
     with app_engine().begin() as conn:
         job = _latest_job(conn, dataset_id)
@@ -198,7 +198,7 @@ def retry_dataset(dataset: AnyOwnedDataset) -> dict[str, Any]:
 
 
 @router.delete("/{dataset_id}", status_code=204)
-def delete_dataset(dataset: AnyOwnedDataset) -> Response:
+def delete_dataset(dataset: AnyOwnedDataset, _: FullUser) -> Response:
     dataset_id = dataset["dataset_id"]
     with app_engine().begin() as conn:
         job = _latest_job(conn, dataset_id)

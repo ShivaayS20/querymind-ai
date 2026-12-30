@@ -184,9 +184,9 @@ These numbers come only from recorded runs on the full Olist dataset (dataset 2)
 | Cross-dataset isolation | 0 rows from another dataset in the isolation and RLS tests | `tests/integration/test_isolation.py`, `test_rls.py` |
 | Forecast (test window 2018-07-07 → 2018-08-31) | Ridge selected (validation MAE 7,330.88 vs. XGBoost 8,407.32). Test MAE 10,576.53 / RMSE 12,738.36 vs. seasonal-naive baseline MAE 14,290.96 / RMSE 18,214.31. **The model beats the baseline on both.** | forecast_run_id 1, audit run `6d6c4747-89b9-47ce-9d27-6bb9949aafbb` |
 | RCA, Aug 2018 vs Jul 2018 | R$ 878,044.27 → R$ 848,860.10 (−R$ 29,184.17). Volume effect +R$ 25,668.66, AOV effect −R$ 54,852.83. Largest contributor: region NE, −R$ 56,356.07 | `POST /api/datasets/2/rca`, also matched by the benchmark's hand-written SQL |
-| Backend tests | 615 passed, 0 failed | `pytest -q`, 2026-12-30 |
+| Backend tests | 630 passed, 0 failed | `pytest -q`, 2026-12-31 |
 | Line coverage | metrics 93% · rca 94% · sqlguard 99% · ingestion 93% · ml 99% · agent/verify 98% (all of `app/`: 95%) | `pytest -q --cov=app`, 2026-12-24 |
-| Frontend | type check clean, build passes, 24 of 24 tests pass | `npm run typecheck`, `npm run build`, `npm test`, 2026-12-30 |
+| Frontend | type check clean, build passes, 26 of 26 tests pass | `npm run typecheck`, `npm run build`, `npm test`, 2026-12-31 |
 | Benchmark (40 questions) | run 8: **40 / 40** · latest complete run (run 10): **39 / 40** · earlier runs: 24, 35, 40, 29 (the last 11 hit the free tier's daily limit), 40, 39; run 7 was stopped before any question finished. After the 2026-12-25 changes: run 9 35, run 10 39 (root-cause questions stopped by the database time limit; one wrong refusal in run 9), then run 11 with only the 10 root-cause questions after the fix: 10 / 10. The prompts were improved on these same questions, so this is not an independent test | eval runs 1–11, `gemini-3.1-flash-lite`, 2026-12-22 to 2026-12-25 |
 | SQL execution success | 94 / 94 (100%); 100% in runs 1–8 and 11; runs 9 and 10 had 4 and 1 timeouts | eval run 8 |
 | Numeric correctness | metric 15 / 15 · root cause 10 / 10 · ad-hoc 10 / 10 | eval run 8 |
@@ -209,4 +209,4 @@ The same 40 questions were used to find and fix problems between the runs, so th
 - **Query speed.** The analytics views aggregate the whole dataset on each query. On full Olist, a root-cause analysis takes about 4.5–6 s (measured 4.66–5.98 s) and the dashboard about 5.5–7.5 s (measured 5.64 s and 7.45 s). See PROGRESS, "Open items".
 - **Forecasting is a daily-revenue model only.** Ridge and XGBoost with lag features at least 28 days back, a 28-day horizon, retrained on demand. There are no prediction intervals.
 - **The free Gemini tier** may use prompts to improve Google's models. Questions and schema context are sent to it; query results are summarised as evidence values.
-- **Security is designed in but not hardened for the internet.** It includes database roles, RLS, a SQL validator, JWT auth and audit logs. There is no rate limiting, password reset, HTTPS termination or multi-user administration.
+- **Security is designed in but not hardened for the internet.** It includes database roles, RLS, a SQL validator, JWT auth, audit logs, a limit on wrong passwords, and a view-only demo mode with daily AI question limits (`DEMO_MODE`). Other requests are not rate-limited, and there is no password reset, HTTPS termination or multi-user administration.

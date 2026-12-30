@@ -23,6 +23,16 @@ class Settings(BaseSettings):
     demo_email: str = ""
     demo_password: SecretStr = SecretStr("")
 
+    # --- public demo ---
+    # Lets visitors in without a password, view-only. Leave off outside a public demo.
+    demo_mode: bool = False
+    demo_questions_per_visitor: int = 15  # AI questions a day
+    demo_questions_per_day: int = 120  # AI questions a day, all visitors together
+    login_max_failures: int = 10  # wrong passwords per address in 15 minutes
+    # Reverse proxies in front of the API that append to X-Forwarded-For. 0: the header is
+    # not trusted and the connecting address is used.
+    trusted_proxy_hops: int = 0
+
     # --- uploads (spec 6.2) ---
     upload_dir: str = "/data/uploads"
     upload_max_files: int = 6

@@ -11,6 +11,7 @@ export interface ApiErrorBody {
 export interface Me {
   user_id: number;
   email: string;
+  read_only: boolean; // a visitor of the public demo
 }
 
 export interface DatasetSummary {

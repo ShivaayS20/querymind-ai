@@ -92,7 +92,7 @@ export function App() {
   });
   const Page = PAGES[page].component;
   return (
-    <AppContext.Provider value={{ datasets, datasetId, setDatasetId, refreshDatasets }}>
+    <AppContext.Provider value={{ datasets, datasetId, readOnly: me.read_only, setDatasetId, refreshDatasets }}>
       <div className="shell">
         <aside className="sidebar">
           <div className="brand">QueryMind AI</div>
@@ -106,8 +106,8 @@ export function App() {
             ))}
           </nav>
           <div className="account">
-            <div title={me.email}>{me.email}</div>
-            <button type="button" className="link" onClick={logout}>Log out</button>
+            <div title={me.read_only ? undefined : me.email}>{me.read_only ? "Demo visitor (view-only)" : me.email}</div>
+            <button type="button" className="link" onClick={logout}>{me.read_only ? "Leave demo" : "Log out"}</button>
           </div>
         </aside>
         <div>

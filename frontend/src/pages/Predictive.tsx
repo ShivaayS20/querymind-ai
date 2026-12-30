@@ -8,7 +8,7 @@ import { Card, Empty, PageHeader, Stat, Stats } from "../components/ui";
 import { errorText, useAsync } from "../components/useAsync";
 
 export function Predictive() {
-  const { datasetId } = useApp();
+  const { datasetId, readOnly } = useApp();
   const forecast = useAsync(() => (datasetId ? api.forecast(datasetId) : null), [datasetId]);
   const anomalies = useAsync(() => (datasetId ? api.anomalies(datasetId) : null), [datasetId]);
   const [training, setTraining] = useState(false);
@@ -37,9 +37,11 @@ export function Predictive() {
   return (
     <section className="stack">
       <PageHeader title="Predictive" description="Daily revenue forecast and unusual revenue days.">
-        <button type="button" className={f ? "secondary" : ""} onClick={() => void train()} disabled={training}>
-          {training ? "Training…" : f ? "Retrain forecast" : "Train forecast"}
-        </button>
+        {!readOnly && (
+          <button type="button" className={f ? "secondary" : ""} onClick={() => void train()} disabled={training}>
+            {training ? "Training…" : f ? "Retrain forecast" : "Train forecast"}
+          </button>
+        )}
       </PageHeader>
       <ErrorBox message={trainError} />
       {forecast.loading && <Loading />}

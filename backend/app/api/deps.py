@@ -10,15 +10,18 @@ from sqlalchemy import text
 
 from app.api.errors import ApiError
 from app.api.security import decode_token
+from app.config import get_settings
 from app.db import app_engine
 
 _bearer = HTTPBearer(auto_error=False)
+DEMO_MESSAGE = "The demo is view-only."
 
 
 @dataclass(frozen=True)
 class User:
     user_id: int
     email: str
+    visitor: str | None = None  # a public-demo visitor: view-only
 
 
 def current_user(
@@ -26,19 +29,32 @@ def current_user(
 ) -> User:
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise ApiError(401, "authentication required")
-    user_id = decode_token(credentials.credentials)
-    if user_id is None:
+    token = decode_token(credentials.credentials)
+    if token is None:
         raise ApiError(401, "invalid or expired token")
     with app_engine().connect() as conn:
         row = conn.execute(
-            text("SELECT user_id, email FROM meta.users WHERE user_id = :uid"), {"uid": user_id}
+            text("SELECT user_id, email FROM meta.users WHERE user_id = :uid"),
+            {"uid": token.user_id},
         ).one_or_none()
     if row is None:
         raise ApiError(401, "invalid or expired token")
-    return User(user_id=row.user_id, email=row.email)
+    if token.visitor is not None and not get_settings().demo_mode:
+        raise ApiError(401, "invalid or expired token")  # the demo was switched off
+    return User(user_id=row.user_id, email=row.email, visitor=token.visitor)
 
 
 CurrentUser = Annotated[User, Depends(current_user)]
+
+
+def full_user(user: CurrentUser) -> User:
+    if user.visitor is not None:
+        raise ApiError(403, DEMO_MESSAGE)
+    return user
+
+
+# Required by every route that uploads, changes or deletes something.
+FullUser = Annotated[User, Depends(full_user)]
 
 DATASET_COLUMNS = """
     dataset_id, owner_user_id, name, source_profile, status, currency, coverage_start,

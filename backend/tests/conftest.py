@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.pool import NullPool
 
+from app.api.limits import reset_login_failures
 from app.main import app
 from tests.fixtures.synthetic import (
     OTHER_EMAIL,
@@ -79,6 +80,11 @@ def login(client: TestClient, email: str, password: str) -> dict[str, str]:
     response = client.post("/api/auth/login", json={"email": email, "password": password})
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+@pytest.fixture(autouse=True)
+def _no_login_failures_left_over() -> None:
+    reset_login_failures()
 
 
 @pytest.fixture

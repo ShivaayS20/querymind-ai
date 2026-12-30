@@ -19,7 +19,9 @@ vi.mock("../api/client", () => {
     setUnauthorizedHandler: vi.fn(),
     api: {
       login: ok({ access_token: "token" }),
-      me: ok({ user_id: 1, email: "demo@querymind.local" }),
+      authOptions: ok({ demo: false }),
+      demo: ok({ access_token: "demo-token" }),
+      me: ok({ user_id: 1, email: "demo@querymind.local", read_only: false }),
       datasets: ok(f.datasets),
       dataset: ok(f.detail),
       quality: ok(f.quality),
@@ -53,9 +55,11 @@ const { Predictive } = await import("../pages/Predictive");
 const { Audit } = await import("../pages/Audit");
 const { AnswerView } = await import("../components/AnswerView");
 
-function withDataset(ui: ReactElement) {
+const { api, setToken } = await import("../api/client");
+
+function withDataset(ui: ReactElement, readOnly = false) {
   return render(
-    <AppContext.Provider value={{ datasets: f.datasets, datasetId: 2, setDatasetId: () => {},
+    <AppContext.Provider value={{ datasets: f.datasets, datasetId: 2, readOnly, setDatasetId: () => {},
                                   refreshDatasets: async () => {} }}>
       {ui}
     </AppContext.Provider>,
@@ -68,6 +72,25 @@ describe("pages render with a mocked API", () => {
   it("Login", () => {
     render(<Login onLogin={() => {}} />);
     expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try the demo" })).toBeNull();
+  });
+
+  it("Login offers the demo when the server allows it, without a password", async () => {
+    vi.mocked(api.authOptions).mockResolvedValueOnce({ demo: true });
+    const onLogin = vi.fn();
+    render(<Login onLogin={onLogin} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Try the demo" }));
+    await waitFor(() => expect(onLogin).toHaveBeenCalled());
+    expect(setToken).toHaveBeenCalledWith("demo-token");
+  });
+
+  it("a demo visitor sees no upload or training controls", async () => {
+    withDataset(<Datasets />, true);
+    expect(screen.getByText(/The demo is view-only/)).toBeTruthy();
+    expect(document.querySelector("input[type=file]")).toBeNull();
+    withDataset(<Predictive />, true);
+    expect(await screen.findByText(/Average daily error, simple baseline/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /train forecast/i })).toBeNull();
   });
 
   it("App shell shows the nav and the ready dataset", async () => {

@@ -70,6 +70,16 @@ The seven decisions from the spec (`docs/QUERYMIND_PROJECT.md` §1), with where 
 
 **Where.** `app/ingestion/profile_sales.py` (reading and suggestions), `app/ingestion/load_sales.py` (loading), `components/SalesUpload.tsx`.
 
+## D9 — A public demo is a view-only visit, not a shared account
+
+**Decision.** With `DEMO_MODE` on, one click gives a token marked as a visitor. The server refuses every change for such a token, whatever the page shows. AI questions are counted in the audit table, per visitor and in total.
+
+**Why.** A published password would let anyone delete the data. The total limit protects the free AI quota; the limit per visitor stops one person from using it all. Counting in the database survives a restart, which happens often on free hosting.
+
+**Limits.** Visitors behind one address (an office, a mobile network) share a limit. The wrong-password limit is kept in memory, so a restart clears it.
+
+**Where.** `app/api/limits.py`, `app/api/deps.py` (`FullUser`), migration `0008_demo_visitors`.
+
 ---
 
 ## Deviations from the spec

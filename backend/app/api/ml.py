@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from app.api.deps import CurrentUser, ReadyDataset
+from app.api.deps import CurrentUser, FullUser, ReadyDataset
 from app.api.errors import ApiError
 from app.api.runs import audited_run, json_numbers
 from app.metrics.engine import DatasetInfo
@@ -29,7 +29,7 @@ def _guarded(fn):
 
 
 @router.post("/forecast/train")
-def train_forecast(dataset: ReadyDataset, user: CurrentUser) -> dict[str, Any]:
+def train_forecast(dataset: ReadyDataset, user: FullUser) -> dict[str, Any]:
     info = DatasetInfo.from_row(dataset)
     return audited_run(
         user.user_id, info.dataset_id, "POST forecast/train",

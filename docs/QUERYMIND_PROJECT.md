@@ -554,11 +554,13 @@ Audit records never store full result sets, customer identifiers or API keys. Da
 
 ## 12. API Endpoints
 
-All endpoints are under `/api`, use JWT bearer auth (except login and health) and exchange JSON. Every dataset-scoped route checks ownership and returns `404` otherwise.
+All endpoints are under `/api`, use JWT bearer auth (except login, demo, options and health) and exchange JSON. Every dataset-scoped route checks ownership and returns `404` otherwise.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | `/auth/login` | Email + password → JWT. A demo user is seeded. |
+| GET | `/auth/options` | Whether the public demo is on |
+| POST | `/auth/demo` | Public demo only: a view-only JWT, without a password |
 | GET | `/auth/me` | The current user |
 | GET | `/health` | API and database health |
 | POST | `/datasets` | Multipart upload (name, profile, files; `mapping` and `currency` for `sales_v1`) → `202 {dataset_id, job_id}` |
@@ -582,7 +584,9 @@ All endpoints are under `/api`, use JWT bearer auth (except login and health) an
 | GET | `/evaluation/runs` | Benchmark runs and their summary metrics |
 | GET | `/evaluation/runs/{eval_run_id}` | Per-question results |
 
-**Errors** use a single shape: `{error: {code, message, details}}`, with codes 400, 401, 404, 409 (dataset not ready), 413, 422 and 500.
+**Errors** use a single shape: `{error: {code, message, details}}`, with codes 400, 401, 403 (demo visitors cannot change anything), 404, 409 (dataset not ready), 413, 422, 429 (a limit is reached) and 500.
+
+**Public demo** (`DEMO_MODE`, off by default). A visitor gets a view-only token on the demo user's datasets. Uploads, retries, deletes and forecast training answer 403. AI questions are limited per visitor and for all visitors together, each UTC day. A visitor is a keyed hash of the address, and sees only their own questions in the history. The API docs are hidden. Wrong passwords are limited per address, with or without the demo.
 
 **The benchmark** runs from the CLI, which stores results in `eval_runs` and `eval_results`.
 

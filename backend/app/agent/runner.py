@@ -28,7 +28,10 @@ RECURSION_LIMIT = MAX_STEPS + 5
 
 
 def prior_intent(
-    user_id: int, dataset_id: int, conversation_id: uuid.UUID | None
+    user_id: int,
+    dataset_id: int,
+    conversation_id: uuid.UUID | None,
+    visitor: str | None = None,
 ) -> dict[str, Any] | None:
     """The resolved intent of the conversation's last successful run (for follow-ups)."""
     if conversation_id is None:
@@ -38,9 +41,10 @@ def prior_intent(
             text(
                 "SELECT answer -> 'intent' FROM meta.audit_runs WHERE conversation_id = :c "
                 "AND user_id = :u AND dataset_id = :d AND status = 'succeeded' "
+                "AND visitor IS NOT DISTINCT FROM CAST(:v AS text) "
                 "AND answer ? 'intent' ORDER BY started_at DESC LIMIT 1"
             ),
-            {"c": conversation_id, "u": user_id, "d": dataset_id},
+            {"c": conversation_id, "u": user_id, "d": dataset_id, "v": visitor},
         ).scalar_one_or_none()
 
 
@@ -82,19 +86,25 @@ def run_question(
     question: str,
     *,
     conversation_id: uuid.UUID | None = None,
+    visitor: str | None = None,
     nodes: dict[str, Any] | None = None,
     max_steps: int = MAX_STEPS,
 ) -> dict[str, Any]:
     conversation_id = conversation_id or uuid.uuid4()
     ctx = store.start_run(
-        user_id, ds.dataset_id, route="agent", question=question, conversation_id=conversation_id
+        user_id,
+        ds.dataset_id,
+        route="agent",
+        question=question,
+        conversation_id=conversation_id,
+        visitor=visitor,
     )
     state: dict[str, Any] = {
         "run_id": ctx.run_id,
         "user_id": user_id,
         "dataset_id": ds.dataset_id,
         "question": question,
-        "prior_intent": prior_intent(user_id, ds.dataset_id, conversation_id),
+        "prior_intent": prior_intent(user_id, ds.dataset_id, conversation_id, visitor),
         "deadline": time.monotonic() + RUN_TIMEOUT_SECONDS,
         "warnings": [],
         "query_ids": [],

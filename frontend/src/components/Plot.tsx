@@ -1,8 +1,6 @@
-// react-plotly.js bound to the prebuilt minified Plotly bundle, with one house style.
-import Plotly from "plotly.js-dist-min";
-import createPlotlyComponent from "react-plotly.js/factory";
-
-const PlotlyPlot = createPlotlyComponent(Plotly);
+// A chart card. Plotly itself is downloaded the first time a chart is shown.
+import { lazy, Suspense } from "react";
+import type { PlotProps } from "./PlotlyPlot";
 
 export interface ChartProps {
   title: string;
@@ -12,36 +10,27 @@ export interface ChartProps {
   height?: number;
 }
 
-const AXIS = { gridcolor: "#e9ecf1", linecolor: "#cbd2dc", zerolinecolor: "#cbd2dc", automargin: true };
+function PlotUnavailable({ height }: PlotProps) {
+  return (
+    <p className="chart-wait error" role="alert" style={{ height }}>
+      The chart could not be loaded. Reload the page to try again.
+    </p>
+  );
+}
+
+// A failed download shows a message in the card; it must not take the page down.
+const StyledPlot = lazy(() => import("./PlotlyPlot").catch(() => ({ default: PlotUnavailable })));
 
 export function Chart({ title, subtitle, data, layout = {}, height = 280 }: ChartProps) {
-  const { xaxis, yaxis, ...rest } = layout as { xaxis?: object; yaxis?: object };
   return (
     <figure className="card chart">
       <figcaption>
         <strong>{title}</strong>
         <span className="muted">{subtitle}</span>
       </figcaption>
-      <PlotlyPlot
-        data={data}
-        layout={{
-          autosize: true,
-          height,
-          margin: { l: 56, r: 20, t: 16, b: 40 },
-          paper_bgcolor: "rgba(0,0,0,0)",
-          plot_bgcolor: "rgba(0,0,0,0)",
-          font: { family: "Segoe UI, system-ui, sans-serif", size: 12, color: "#465065" },
-          colorway: ["#2f6db5"],
-          hovermode: "x unified",
-          legend: { orientation: "h", y: -0.18 },
-          ...rest,
-          xaxis: { ...AXIS, showgrid: false, ...xaxis },
-          yaxis: { ...AXIS, ...yaxis },
-        }}
-        config={{ displaylogo: false, responsive: true, modeBarButtonsToRemove: ["select2d", "lasso2d"] }}
-        style={{ width: "100%" }}
-        useResizeHandler
-      />
+      <Suspense fallback={<p className="chart-wait muted" role="status" style={{ height }}>Loading chart…</p>}>
+        <StyledPlot data={data} layout={layout} height={height} />
+      </Suspense>
     </figure>
   );
 }

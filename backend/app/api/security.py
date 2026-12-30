@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import os
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -43,7 +44,19 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-def create_token(user_id: int) -> str:
+@dataclass(frozen=True)
+class TokenData:
+    user_id: int
+    visitor: str | None  # set on public-demo tokens, which are view-only
+
+
+def visitor_id(address: str) -> str:
+    """A keyed hash, so usage can be counted per visitor without storing the address."""
+    key = get_settings().jwt_secret.get_secret_value().encode()
+    return hmac.new(key, b"visitor:" + address.encode(), hashlib.sha256).hexdigest()[:24]
+
+
+def create_token(user_id: int, visitor: str | None = None) -> str:
     settings = get_settings()
     now = datetime.now(UTC)
     payload = {
@@ -51,11 +64,13 @@ def create_token(user_id: int) -> str:
         "iat": now,
         "exp": now + timedelta(hours=settings.jwt_expiry_hours),
     }
+    if visitor is not None:
+        payload["visitor"] = visitor
     return jwt.encode(payload, settings.jwt_secret.get_secret_value(), algorithm="HS256")
 
 
-def decode_token(token: str) -> int | None:
-    """Return the user id, or None if the token is invalid or expired."""
+def decode_token(token: str) -> TokenData | None:
+    """Return the user and visitor, or None if the token is invalid or expired."""
     try:
         payload = jwt.decode(
             token,
@@ -63,6 +78,6 @@ def decode_token(token: str) -> int | None:
             algorithms=["HS256"],
             options={"require": ["sub", "exp"]},
         )
-        return int(payload["sub"])
+        return TokenData(int(payload["sub"]), payload.get("visitor"))
     except (jwt.PyJWTError, ValueError):
         return None

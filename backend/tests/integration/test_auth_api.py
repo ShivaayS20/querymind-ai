@@ -22,7 +22,11 @@ def test_login_success_and_me(client: TestClient, synthetic: SyntheticIds) -> No
     headers = login(client, OWNER_EMAIL, PASSWORD)
     me = client.get("/api/auth/me", headers=headers)
     assert me.status_code == 200
-    assert me.json() == {"user_id": synthetic.owner_user_id, "email": OWNER_EMAIL}
+    assert me.json() == {
+        "user_id": synthetic.owner_user_id,
+        "email": OWNER_EMAIL,
+        "read_only": False,
+    }
 
 
 def test_login_failure(client: TestClient, synthetic: SyntheticIds) -> None:

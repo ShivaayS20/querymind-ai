@@ -89,6 +89,8 @@ const ds = (id: number) => `/datasets/${id}`;
 export const api = {
   login: (email: string, password: string) =>
     request<{ access_token: string }>("POST", "/auth/login", { json: { email, password } }),
+  authOptions: () => request<{ demo: boolean }>("GET", "/auth/options"),
+  demo: () => request<{ access_token: string }>("POST", "/auth/demo"),
   me: () => request<Me>("GET", "/auth/me"),
 
   datasets: () => request<DatasetSummary[]>("GET", "/datasets"),

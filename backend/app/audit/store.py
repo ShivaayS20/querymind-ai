@@ -70,12 +70,13 @@ def start_run(
     question: str | None = None,
     intent: str | None = None,
     conversation_id: uuid.UUID | None = None,
+    visitor: str | None = None,
 ) -> AuditContext:
     with app_engine().begin() as conn:
         run_id = conn.execute(
             text(
                 "INSERT INTO meta.audit_runs (user_id, dataset_id, question, intent, route, "
-                "conversation_id) VALUES (:u, :d, :q, :i, :r, :c) RETURNING run_id"
+                "conversation_id, visitor) VALUES (:u, :d, :q, :i, :r, :c, :v) RETURNING run_id"
             ),
             {
                 "u": user_id,
@@ -83,6 +84,7 @@ def start_run(
                 "q": question,
                 "i": intent,
                 "r": route,
+                "v": visitor,
                 "c": conversation_id,
             },
         ).scalar_one()

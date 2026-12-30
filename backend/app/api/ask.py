@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.agent.runner import run_question
 from app.api.deps import CurrentUser, ReadyDataset
 from app.api.errors import ApiError
+from app.api.limits import check_demo_questions
 from app.llm import get_llm
 from app.llm.base import LLMError, LLMProvider
 from app.metrics.engine import DatasetInfo
@@ -47,10 +48,13 @@ def ask(
     user: CurrentUser,
     make_llm: Annotated[Callable[[], LLMProvider], Depends(llm_provider)],
 ) -> dict[str, Any]:
+    if user.visitor is not None:
+        check_demo_questions(user.visitor)
     return run_question(
         make_llm(),
         user.user_id,
         DatasetInfo.from_row(dataset),
         body.question.strip(),
         conversation_id=body.conversation_id,
+        visitor=user.visitor,
     )

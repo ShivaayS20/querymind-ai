@@ -12,6 +12,9 @@ from app.db import app_engine
 
 router = APIRouter(prefix="/api", tags=["history"])
 
+# A demo visitor sees only their own questions; everyone else sees the whole history.
+VISITOR = "(CAST(:v AS text) IS NULL OR visitor = :v)"
+
 RUN_COLUMNS = (
     "run_id, conversation_id, dataset_id, question, intent, route, status, llm_model, "
     "prompt_tokens, completion_tokens, error, started_at, finished_at, latency_ms"
@@ -26,12 +29,14 @@ def conversations(
     offset: int = Query(0, ge=0),
 ) -> dict[str, Any]:
     """The user's conversations on this dataset, newest first, each with its runs."""
-    params = {"u": user.user_id, "d": dataset["dataset_id"], "limit": limit, "offset": offset}
+    params = {"u": user.user_id, "d": dataset["dataset_id"], "v": user.visitor,
+              "limit": limit, "offset": offset}  # fmt: skip
     with app_engine().connect() as conn:
         total = conn.execute(
             text(
                 "SELECT count(DISTINCT conversation_id) FROM meta.audit_runs "
-                "WHERE user_id = :u AND dataset_id = :d AND conversation_id IS NOT NULL"
+                "WHERE user_id = :u AND dataset_id = :d AND conversation_id IS NOT NULL "
+                f"AND {VISITOR}"
             ),
             params,
         ).scalar_one()
@@ -40,6 +45,7 @@ def conversations(
                 "SELECT conversation_id, min(started_at) AS started_at, "
                 "max(started_at) AS last_at FROM meta.audit_runs "
                 "WHERE user_id = :u AND dataset_id = :d AND conversation_id IS NOT NULL "
+                f"AND {VISITOR} "
                 "GROUP BY conversation_id ORDER BY last_at DESC LIMIT :limit OFFSET :offset"
             ),
             params,
@@ -49,7 +55,7 @@ def conversations(
             text(
                 "SELECT run_id, conversation_id, question, intent, route, status, started_at, "
                 "latency_ms FROM meta.audit_runs WHERE user_id = :u AND dataset_id = :d "
-                "AND conversation_id = ANY(:ids) ORDER BY started_at"
+                f"AND {VISITOR} AND conversation_id = ANY(:ids) ORDER BY started_at"
             ),
             {**params, "ids": [g["conversation_id"] for g in groups]},
         ).mappings()
@@ -75,8 +81,10 @@ def runs(
     offset: int = Query(0, ge=0),
 ) -> dict[str, Any]:
     """Query history for this dataset, newest first, with filters and paging."""
-    where = ["user_id = :u", "dataset_id = :d"]
-    params: dict[str, Any] = {"u": user.user_id, "d": dataset["dataset_id"]}
+    where = ["user_id = :u", "dataset_id = :d", VISITOR]
+    params: dict[str, Any] = {
+        "u": user.user_id, "d": dataset["dataset_id"], "v": user.visitor,
+    }  # fmt: skip
     if status:
         where.append("status = :status")
         params["status"] = status
@@ -104,15 +112,17 @@ def runs(
 
 @router.get("/runs/{run_id}")
 def run_detail(run_id: uuid.UUID, user: CurrentUser) -> dict[str, Any]:
-    """The run with its steps and queries; 404 unless the current user owns it."""
+    """The run with its steps and queries; 404 unless the current user owns it. A demo visitor
+    can open their own runs and the owner's, never another visitor's."""
     with app_engine().connect() as conn:
         run = (
             conn.execute(
                 text(
                     f"SELECT {RUN_COLUMNS}, answer, verification FROM meta.audit_runs "
-                    "WHERE run_id = :r AND user_id = :u"
+                    "WHERE run_id = :r AND user_id = :u "
+                    "AND (CAST(:v AS text) IS NULL OR visitor IS NULL OR visitor = :v)"
                 ),
-                {"r": run_id, "u": user.user_id},
+                {"r": run_id, "u": user.user_id, "v": user.visitor},
             )
             .mappings()
             .one_or_none()

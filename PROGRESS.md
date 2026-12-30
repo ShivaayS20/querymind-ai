@@ -512,13 +512,20 @@ One Excel or CSV sales file with any column names can now be uploaded (profile `
 
 **Deviation:** the spec had one profile; §5.3, §6.5 and the API table were extended for this one. No new dependency.
 
-## After Day 10 — Faster root-cause queries and missing-data answers (2026-12-25)
+## After Day 10 — Ready for a public demo (2026-12-25)
+
+An audit of the running app found six things to fix before publishing it.
 
 - [x] **Wrong answer:** "What is my profit?" returned total revenue. The classifier now names data the file never records (profit, cost, stock, marketing and others); the answer says so and no query runs (spec §9.1)
 - [x] **Known flaws in two libraries:** FastAPI 0.115.6 → 0.168.4 (Starlette 0.41.3 → 1.11.2), python-multipart 0.0.20 → 0.0.37, and pytest 8.3.4 → 9.0.3 (dev). `pip-audit` now reports none
+- [x] **Limits:** 10 wrong passwords per address in 15 minutes; 15 demo questions per visitor and 120 in total a day (settings in `.env.example`)
+- [x] **View-only demo** (`DEMO_MODE`, off by default): "Try the demo" enters without a password; uploads, retries, deletes and training answer 403; visitors do not see each other's questions. Migration `0008_demo_visitors`, decision D9
+- [x] **Faster first load:** the sign-in page downloads about 0.1 MB instead of 4.9 MB. The chart library (1.6 MB compressed) loads with the first chart
+- [x] **Web server:** compression, security headers including a content security policy; the API docs are hidden in demo mode; an upload without a sign-in is refused before its body is read
 - [x] **Root-cause queries close to the 5-second database limit:** the drill-down SQL read every order's lines and PostgreSQL misjudged its filters. It now reads only the compared months, in two materialized steps
+- [x] Tests: **630 / 0 backend**, **26 / 0 frontend**, Ruff, type check and build clean
 
-**Checked in the running app:** 12 questions with the real model. All 7 about missing data were refused by name, in English and Hinglish; the 5 ordinary ones were answered.
+**Checked in the running app:** 12 questions with the real model. All 7 about missing data were refused by name, in English and Hinglish; the 5 ordinary ones were answered. The demo was opened at desktop and phone width with no browser errors.
 
 **Benchmark** (the classifier and SQL prompts changed, so it was run again; `gemini-3.1-flash-lite`, 2026-12-25)
 
@@ -536,7 +543,7 @@ Tried and rejected: the date filter alone (worse: the planner switched to nested
 
 **Several visitors at once:** with four Olist analyses at the same time, two failed because Docker gives PostgreSQL only 64 MB of shared memory. `docker-compose.yml` now sets 256 MB, and all of them pass.
 
-**Tests:** 615 backend tests pass, Ruff clean.
+**Not done yet:** a production image (it still runs as root and includes the test tools) and the hosting itself.
 
 No new dependency.
 
