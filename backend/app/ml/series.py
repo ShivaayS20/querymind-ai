@@ -12,6 +12,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from app.audit.store import AuditContext
+from app.ingestion.completeness import last_day
 from app.metrics.engine import DatasetInfo, compute, measure_label
 from app.metrics.registry import get_registry
 
@@ -29,10 +30,6 @@ class DailySeries:
     query_ids: tuple[int, ...]
 
 
-def _month_end(month: date) -> date:
-    return (month.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
-
-
 def complete_range(ds: DatasetInfo) -> tuple[date, date]:
     """First and last day of the latest run of consecutive complete months."""
     months = sorted(ds.complete_months)
@@ -40,10 +37,10 @@ def complete_range(ds: DatasetInfo) -> tuple[date, date]:
         raise SeriesError("the dataset has no complete months")
     first = months[-1]
     for month in reversed(months[:-1]):
-        if _month_end(month) + timedelta(days=1) != first:
+        if last_day(month) + timedelta(days=1) != first:
             break
         first = month
-    return first, _month_end(months[-1])
+    return first, last_day(months[-1])
 
 
 def daily_revenue(

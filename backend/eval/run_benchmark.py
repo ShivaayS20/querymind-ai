@@ -40,14 +40,13 @@ from sqlalchemy import text
 
 from app.agent.runner import run_question
 from app.agent.verify import extract_numbers, verify
-from app.db import app_engine
+from app.db import app_engine, fetch_all, fetch_one
 from app.llm import get_llm
 from app.llm.base import LLMError, LLMProvider
 from app.metrics.engine import DatasetInfo
 from app.sqlguard.validator import Rejection, validate
+from eval.compute_expected import BENCHMARK, EVAL_DIR
 
-EVAL_DIR = Path(__file__).resolve().parent
-BENCHMARK = EVAL_DIR / "benchmark.yaml"
 ATTACKS = EVAL_DIR / "sql_attacks.yaml"
 CATEGORIES = ("metric", "rca", "adhoc", "unavailable")
 NUMERIC_CATEGORIES = ("metric", "rca", "adhoc")
@@ -225,18 +224,18 @@ def attack_rejection(path: Path = ATTACKS) -> dict[str, Any]:
 
 def _run_row(run_id: str) -> dict[str, Any]:
     with app_engine().connect() as conn:
-        row = conn.execute(
-            text("SELECT status, route, intent, answer, latency_ms, verification "
-                 "FROM meta.audit_runs "
-                 "WHERE run_id = :r"),
+        row = fetch_one(
+            conn,
+            "SELECT status, route, intent, answer, latency_ms, verification "
+            "FROM meta.audit_runs WHERE run_id = :r",
             {"r": run_id},
-        ).mappings().one()  # fmt: skip
-        queries = conn.execute(
-            text("SELECT validation_status, execution_status FROM meta.audit_queries "
-                 "WHERE run_id = :r"),
+        )
+        queries = fetch_all(
+            conn,
+            "SELECT validation_status, execution_status FROM meta.audit_queries WHERE run_id = :r",
             {"r": run_id},
-        ).mappings().all()  # fmt: skip
-    return {**dict(row), "queries": [dict(q) for q in queries]}
+        )
+    return {**row, "queries": queries}
 
 
 def ask(llm: LLMProvider, user_id: int, ds: DatasetInfo, question: dict) -> dict[str, Any]:
@@ -345,13 +344,14 @@ def main() -> None:
     except LLMError as exc:
         sys.exit(str(exc))
     with app_engine().connect() as conn:
-        row = conn.execute(
-            text("SELECT * FROM meta.datasets WHERE dataset_id = :d AND status = 'ready'"),
+        row = fetch_one(
+            conn,
+            "SELECT * FROM meta.datasets WHERE dataset_id = :d AND status = 'ready'",
             {"d": args.dataset},
-        ).mappings().one_or_none()  # fmt: skip
+        )
     if row is None:
         sys.exit(f"dataset {args.dataset} is not ready")
-    ds = DatasetInfo.from_row(dict(row))
+    ds = DatasetInfo.from_row(row)
     model = getattr(llm, "model", None)
     eval_run_id, summary = evaluate(
         llm, row["owner_user_id"], ds, questions,

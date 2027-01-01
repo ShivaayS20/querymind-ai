@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import text
 
 from app.audit.store import AuditContext
-from app.db import app_engine
+from app.db import app_engine, fetch_one
 from app.metrics.engine import DatasetInfo
 from app.ml import anomaly, forecast
 from app.ml.series import complete_range, daily_revenue
@@ -70,23 +70,17 @@ def latest_forecast(dataset_id: int, *, forecast_run_id: int | None = None) -> d
     """The latest selected forecast run of the dataset (or the given one), or None."""
     where = "forecast_run_id = :r" if forecast_run_id else "selected"
     with app_engine().connect() as conn:
-        row = (
-            conn.execute(
-                text(
-                    "SELECT forecast_run_id, model_name, train_start, train_end, "
-                    "validation_start, validation_end, test_start, test_end, horizon_days, "
-                    "mae, rmse, baseline_mae, baseline_rmse, predictions, created_at "
-                    f"FROM meta.forecast_runs WHERE dataset_id = :d AND {where} "
-                    "ORDER BY created_at DESC, forecast_run_id DESC LIMIT 1"
-                ),
-                {"d": dataset_id, "r": forecast_run_id},
-            )
-            .mappings()
-            .one_or_none()
+        out = fetch_one(
+            conn,
+            "SELECT forecast_run_id, model_name, train_start, train_end, "
+            "validation_start, validation_end, test_start, test_end, horizon_days, "
+            "mae, rmse, baseline_mae, baseline_rmse, predictions, created_at "
+            f"FROM meta.forecast_runs WHERE dataset_id = :d AND {where} "
+            "ORDER BY created_at DESC, forecast_run_id DESC LIMIT 1",
+            {"d": dataset_id, "r": forecast_run_id},
         )
-    if row is None:
+    if out is None:
         return None
-    out = dict(row)
     predictions = out.pop("predictions") or {}
     out["beats_baseline"] = out["mae"] < out["baseline_mae"]
     out["candidates"] = predictions.get("candidates", [])

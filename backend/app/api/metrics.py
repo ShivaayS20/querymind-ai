@@ -10,11 +10,11 @@ from app.api.errors import ApiError
 from app.api.runs import audited_run
 from app.metrics import engine
 from app.metrics.engine import DatasetInfo
+from app.metrics.registry import Dimension
 
 router = APIRouter(prefix="/api/datasets/{dataset_id}", tags=["metrics"])
 
 Grain = Literal["day", "week", "month"]
-Dimension = Literal["category", "region", "state", "customer_type"]
 
 
 def _period(info: DatasetInfo, start: date | None, end: date | None) -> tuple[date, date]:

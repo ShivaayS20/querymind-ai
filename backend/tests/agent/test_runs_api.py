@@ -2,10 +2,8 @@
 
 import uuid
 
-from tests.agent.agent_helpers import LAST_MONTH, intent
+from tests.agent.agent_helpers import REVENUE, intent
 from tests.fixtures.synthetic import SyntheticIds
-
-REVENUE = intent(metric_keys=["revenue"], periods=LAST_MONTH)
 
 
 def test_conversations_group_runs(ask, client, owner_headers, synthetic: SyntheticIds) -> None:

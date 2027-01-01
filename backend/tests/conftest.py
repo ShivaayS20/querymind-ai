@@ -6,6 +6,7 @@ Connections to it are opened as each role, exactly as the app would.
 """
 
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +14,7 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.pool import NullPool
 
 from app.api.limits import reset_login_failures
+from app.config import get_settings
 from app.main import app
 from tests.fixtures.synthetic import (
     OTHER_EMAIL,
@@ -103,6 +105,13 @@ def probe_objects(engines: dict[str, Engine]) -> None:
     with engines["owner"].begin() as conn:
         conn.execute(text("CREATE TABLE staging.probe (x integer)"))
         conn.execute(text("CREATE VIEW analytics.probe_view AS SELECT 1 AS x"))
+
+
+@pytest.fixture
+def upload_dir(tmp_path: Path, monkeypatch) -> Path:
+    """An empty UPLOAD_DIR for this test."""
+    monkeypatch.setattr(get_settings(), "upload_dir", str(tmp_path))
+    return tmp_path
 
 
 def _connection(engine: Engine) -> Iterator[Connection]:

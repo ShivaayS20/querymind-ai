@@ -2,22 +2,14 @@
 
 import threading
 import uuid
-from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, text
 
-from app.config import get_settings
 from app.ingestion import runner
 from app.ingestion.errors import DeterministicIngestionError
 from app.ingestion.staging import load_staging
 from tests.integration.test_upload_api import files_payload, post
-
-
-@pytest.fixture
-def upload_dir(tmp_path: Path, monkeypatch) -> Path:
-    monkeypatch.setattr(get_settings(), "upload_dir", str(tmp_path))
-    return tmp_path
 
 
 @pytest.fixture(autouse=True)

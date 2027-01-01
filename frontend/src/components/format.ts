@@ -11,9 +11,8 @@ const SYMBOLS: Record<string, string> = { BRL: "R$", INR: "₹", USD: "$", EUR: 
 
 export function money(value: number | null | undefined, currency = current.currency): string {
   if (value === null || value === undefined) return "not available";
-  const symbol = SYMBOLS[currency] ?? currency;
   const sign = value < 0 ? "-" : "";
-  return `${sign}${symbol} ${Math.abs(value).toLocaleString("en-US", {
+  return `${sign}${currencySymbol(currency)} ${Math.abs(value).toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
@@ -82,6 +81,11 @@ export function previousMonth(monthStart: string): string {
 
 export function currencySymbol(currency = current.currency): string {
   return SYMBOLS[currency] ?? currency;
+}
+
+/** The chart axis for amounts, such as "R$ 200k". */
+export function moneyAxis(currency = current.currency) {
+  return { tickprefix: `${currencySymbol(currency)} `, tickformat: "~s" };
 }
 
 const REGIONS: Record<string, string> = {

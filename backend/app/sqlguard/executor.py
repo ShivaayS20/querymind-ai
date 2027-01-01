@@ -135,16 +135,9 @@ def _run(
                 latency_ms=_elapsed(started),
                 sql=checked.sql,
             )
-        except pg_errors.QueryCanceled as exc:
-            return QueryResult(
-                status="timeout",
-                latency_ms=_elapsed(started),
-                sql=checked.sql,
-                error=str(exc).strip()[:500],
-            )
         except psycopg.Error as exc:
             return QueryResult(
-                status="failed",
+                status="timeout" if isinstance(exc, pg_errors.QueryCanceled) else "failed",
                 latency_ms=_elapsed(started),
                 sql=checked.sql,
                 error=str(exc).strip()[:500],

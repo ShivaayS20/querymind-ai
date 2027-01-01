@@ -3,12 +3,10 @@
 import json
 import uuid
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 from sqlalchemy import text
 
-from app.config import get_settings
 from app.ingestion.runner import run_once
 from tests.fixtures.ingest import core_rows, issue, issues
 
@@ -29,12 +27,6 @@ def shop_csv(rows: list[str] | None = None) -> bytes:
                 rows.append(f"{bill},{date},Tea 250 g,Drinks,1,{tea},C{bill % 9},{branch}")
                 rows.append(f"{bill},{date},Rice,Food,2,200,C{bill % 9},{branch}")
     return (HEADER + "\n".join(rows) + "\n").encode()
-
-
-@pytest.fixture
-def upload_dir(tmp_path: Path, monkeypatch) -> Path:
-    monkeypatch.setattr(get_settings(), "upload_dir", str(tmp_path))
-    return tmp_path
 
 
 def preview(client, headers, content: bytes, name: str = "shop.csv", **data):

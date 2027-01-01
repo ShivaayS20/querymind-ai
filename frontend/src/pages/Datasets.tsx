@@ -5,7 +5,7 @@ import { useApp } from "../components/AppContext";
 import { SalesUpload } from "../components/SalesUpload";
 import { Badge, Caveats, ErrorBox, Loading } from "../components/Status";
 import { count, dateTime, money, rangeText, readable, segmentName } from "../components/format";
-import { Card, Empty, PageHeader, Value } from "../components/ui";
+import { Card, Empty, PageHeader, Table, Value } from "../components/ui";
 import { errorText, useAsync } from "../components/useAsync";
 
 const ACTIVE = new Set(["uploaded", "validating", "queued", "loading", "running"]);
@@ -126,46 +126,32 @@ function DatasetDetailView({ id, onChanged }: { id: number; onChanged: () => voi
         <ErrorBox message={retryError} />
       </Card>
       <Card title="Files">
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Table</th><th>File</th><th className="num">Rows read</th><th className="num">Loaded</th><th className="num">Rejected</th></tr>
-            </thead>
-            <tbody>
-              {d.files.map((f) => (
-                <tr key={f.logical_table}>
-                  <td>{segmentName(f.logical_table)}</td><td>{f.original_filename}</td>
-                  <td className="num"><Value text={count(f.rows_read)} /></td>
-                  <td className="num"><Value text={count(f.rows_loaded)} /></td>
-                  <td className="num"><Value text={count(f.rows_rejected)} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table columns={["Table", "File", "Rows read", "Loaded", "Rejected"]} num={["Rows read", "Loaded", "Rejected"]}>
+          {d.files.map((f) => (
+            <tr key={f.logical_table}>
+              <td>{segmentName(f.logical_table)}</td><td>{f.original_filename}</td>
+              <td className="num"><Value text={count(f.rows_read)} /></td>
+              <td className="num"><Value text={count(f.rows_loaded)} /></td>
+              <td className="num"><Value text={count(f.rows_rejected)} /></td>
+            </tr>
+          ))}
+        </Table>
       </Card>
       <Card title="Data quality checks">
         {quality.data && quality.data.checks.length === 0 && <p className="muted">No issues recorded.</p>}
         {quality.data && quality.data.checks.length > 0 && (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Check</th><th>Table</th><th>Column</th><th>Severity</th><th className="num">Rows</th><th>Action</th></tr>
-              </thead>
-              <tbody>
-                {quality.data.checks.flatMap((c) =>
-                  c.issues.map((issue, i) => (
-                    <tr key={`${c.check_name}-${i}`}>
-                      <td>{segmentName(c.check_name)}</td><td>{issue.logical_table ?? "–"}</td>
-                      <td>{issue.column_name ?? "–"}</td><td><Badge value={issue.severity} /></td>
-                      <td className="num">{issue.affected_rows === null ? "–" : count(issue.affected_rows)}</td>
-                      <td>{issue.action_taken ? segmentName(issue.action_taken) : "–"}</td>
-                    </tr>
-                  )),
-                )}
-              </tbody>
-            </table>
-          </div>
+          <Table columns={["Check", "Table", "Column", "Severity", "Rows", "Action"]} num={["Rows"]}>
+            {quality.data.checks.flatMap((c) =>
+              c.issues.map((issue, i) => (
+                <tr key={`${c.check_name}-${i}`}>
+                  <td>{segmentName(c.check_name)}</td><td>{issue.logical_table ?? "–"}</td>
+                  <td>{issue.column_name ?? "–"}</td><td><Badge value={issue.severity} /></td>
+                  <td className="num">{issue.affected_rows === null ? "–" : count(issue.affected_rows)}</td>
+                  <td>{issue.action_taken ? segmentName(issue.action_taken) : "–"}</td>
+                </tr>
+              )),
+            )}
+          </Table>
         )}
       </Card>
       {d.source_profile === "olist_v1" && <Card title="Payment reconciliation" note="items + freight compared with payments">
@@ -174,23 +160,17 @@ function DatasetDetailView({ id, onChanged }: { id: number; onChanged: () => voi
             {quality.data.reconciliation.warning && (
               <Caveats items={["The dataset-level reconciliation raised a warning."]} />
             )}
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>Class</th><th>Severity</th><th className="num">Orders</th><th className="num">Absolute difference</th><th className="num">Net difference</th></tr>
-                </thead>
-                <tbody>
-                  {quality.data.reconciliation.classes.map((c, i) => (
-                    <tr key={`${c.class}-${c.severity}-${i}`}>
-                      <td>{segmentName(c.class)}</td><td><Badge value={c.severity} /></td>
-                      <td className="num">{count(c.orders)}</td>
-                      <td className="num"><Value text={money(c.abs_diff_amount, currency)} /></td>
-                      <td className="num"><Value text={money(c.sum_diff, currency)} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Table columns={["Class", "Severity", "Orders", "Absolute difference", "Net difference"]}
+                   num={["Orders", "Absolute difference", "Net difference"]}>
+              {quality.data.reconciliation.classes.map((c, i) => (
+                <tr key={`${c.class}-${c.severity}-${i}`}>
+                  <td>{segmentName(c.class)}</td><td><Badge value={c.severity} /></td>
+                  <td className="num">{count(c.orders)}</td>
+                  <td className="num"><Value text={money(c.abs_diff_amount, currency)} /></td>
+                  <td className="num"><Value text={money(c.sum_diff, currency)} /></td>
+                </tr>
+              ))}
+            </Table>
           </div>
         )}
       </Card>}
@@ -234,33 +214,26 @@ export function Datasets() {
       )}
       {datasets.length === 0 ? <Empty title="No datasets yet">Upload a sales file to begin.</Empty> : (
         <Card title="All datasets" note="select one to see its files and checks">
-          <div className="table-wrap">
-            <table className="clickable">
-              <thead>
-                <tr><th>Id</th><th>Name</th><th>Status</th><th>Job stage</th><th>Created</th><th>Ready</th><th>Analysis</th></tr>
-              </thead>
-              <tbody>
-                {datasets.map((d) => (
-                  <tr key={d.dataset_id} onClick={() => setSelected(d.dataset_id)}
-                      className={selected === d.dataset_id ? "selected" : ""}>
-                    <td className="muted">{d.dataset_id}</td>
-                    <td><button type="button" className="link">{d.name}</button></td>
-                    <td><Badge value={d.status} /></td>
-                    <td>{d.job_stage ?? "–"}{isActive(d) && " (updating)"}</td>
-                    <td>{dateTime(d.created_at)}</td><td>{dateTime(d.ready_at)}</td>
-                    <td>
-                      {d.dataset_id === datasetId ? "In use" : d.status === "ready" && (
-                        <button type="button" className="link"
-                                onClick={(e) => { e.stopPropagation(); setDatasetId(d.dataset_id); }}>
-                          Use this dataset
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table clickable columns={["Id", "Name", "Status", "Job stage", "Created", "Ready", "Analysis"]}>
+            {datasets.map((d) => (
+              <tr key={d.dataset_id} onClick={() => setSelected(d.dataset_id)}
+                  className={selected === d.dataset_id ? "selected" : ""}>
+                <td className="muted">{d.dataset_id}</td>
+                <td><button type="button" className="link">{d.name}</button></td>
+                <td><Badge value={d.status} /></td>
+                <td>{d.job_stage ?? "–"}{isActive(d) && " (updating)"}</td>
+                <td>{dateTime(d.created_at)}</td><td>{dateTime(d.ready_at)}</td>
+                <td>
+                  {d.dataset_id === datasetId ? "In use" : d.status === "ready" && (
+                    <button type="button" className="link"
+                            onClick={(e) => { e.stopPropagation(); setDatasetId(d.dataset_id); }}>
+                      Use this dataset
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </Table>
         </Card>
       )}
       {selected !== null && (

@@ -16,8 +16,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.llm.fake import FakeLLM
-from app.metrics.engine import ITEM_REVENUE_CAVEAT, DatasetInfo
+from app.metrics.engine import DatasetInfo
 from eval.run_benchmark import attack_rejection, evaluate, within
+from tests.agent.agent_helpers import GOOD_DRAFT as GOOD
 from tests.agent.agent_helpers import LAST_MONTH, intent
 from tests.fixtures.synthetic import EXPECTED_A, SyntheticIds
 
@@ -32,12 +33,6 @@ QUESTIONS = [
      "expected": {"intent": "metric_lookup", "metric_keys": ["refund_rate_value"],
                   "not_available": True}},
 ]  # fmt: skip
-GOOD = {
-    "summary": "Item revenue was R$ 185.50 in 2018-02.",
-    "findings": [{"text": "Item revenue in 2018-02 was R$ 185.50.", "evidence_ids": ["E1"],
-                  "kind": "context"}],
-    "caveats": [ITEM_REVENUE_CAVEAT],
-}  # fmt: skip
 BAD = {**GOOD, "summary": "Item revenue was R$ 190.00 in 2018-02.",
        "findings": [{**GOOD["findings"][0], "text": "Item revenue was R$ 190.00."}]}  # fmt: skip
 GOOD_SQL = {

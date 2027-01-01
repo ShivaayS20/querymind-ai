@@ -12,11 +12,12 @@ Classes, in order of precedence:
   mismatch               any other |diff| > tolerance   (warning)
 """
 
-import json
 from dataclasses import dataclass
 from decimal import Decimal
 
 from sqlalchemy import Connection, text
+
+from app.ingestion.issues import record_issue
 
 KNOWN_PAYMENT_TYPES = ("credit_card", "boleto", "voucher", "debit_card")
 
@@ -143,49 +144,28 @@ def reconcile(
     )
 
     for entry in summary.values():
-        conn.execute(
-            text(
-                "INSERT INTO meta.data_quality_issues (dataset_id, check_name, severity, "
-                "affected_rows, amount, action_taken, details) "
-                "VALUES (:ds, 'reconciliation', :sev, :n, :amount, 'kept', CAST(:d AS jsonb))"
-            ),
-            {
-                "ds": dataset_id,
-                "sev": entry["severity"],
-                "n": entry["orders"],
-                "amount": round(entry["sum_abs_diff"], 2),
-                "d": json.dumps(
-                    {
-                        "class": entry["class"],
-                        "valid_orders": entry["valid_orders"],
-                        "sum_diff": str(round(entry["sum_diff"], 2)),
-                    }
-                ),
+        record_issue(
+            conn, dataset_id, None, "reconciliation", entry["severity"], entry["orders"], "kept",
+            amount=round(entry["sum_abs_diff"], 2),
+            details={
+                "class": entry["class"],
+                "valid_orders": entry["valid_orders"],
+                "sum_diff": str(round(entry["sum_diff"], 2)),
             },
-        )
-    conn.execute(
-        text(
-            "INSERT INTO meta.data_quality_issues (dataset_id, check_name, severity, "
-            "affected_rows, amount, action_taken, details) "
-            "VALUES (:ds, 'reconciliation_dataset', :sev, :n, :amount, 'kept', CAST(:d AS jsonb))"
-        ),
-        {
-            "ds": dataset_id,
-            "sev": "warning" if flag.warning else "info",
-            "n": mismatch.get("valid_orders", 0),
-            "amount": round(mismatch.get("valid_sum_abs_diff", Decimal(0)), 2),
-            "d": json.dumps(
-                {
-                    "warning": flag.warning,
-                    "valid_orders": valid_orders,
-                    "expected_total": str(round(expected_total, 2)),
-                    "mismatch_order_rate": flag.mismatch_order_rate,
-                    "mismatch_amount_rate": flag.mismatch_amount_rate,
-                    "max_order_rate": max_order_rate,
-                    "max_amount_rate": max_amount_rate,
-                    "tolerance": tolerance,
-                }
-            ),
+        )  # fmt: skip
+    record_issue(
+        conn, dataset_id, None, "reconciliation_dataset", "warning" if flag.warning else "info",
+        mismatch.get("valid_orders", 0), "kept",
+        amount=round(mismatch.get("valid_sum_abs_diff", Decimal(0)), 2),
+        details={
+            "warning": flag.warning,
+            "valid_orders": valid_orders,
+            "expected_total": str(round(expected_total, 2)),
+            "mismatch_order_rate": flag.mismatch_order_rate,
+            "mismatch_amount_rate": flag.mismatch_amount_rate,
+            "max_order_rate": max_order_rate,
+            "max_amount_rate": max_amount_rate,
+            "tolerance": tolerance,
         },
-    )
+    )  # fmt: skip
     return {"classes": summary, "flag": flag}

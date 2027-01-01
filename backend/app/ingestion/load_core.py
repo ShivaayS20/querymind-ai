@@ -20,7 +20,7 @@ from app.db import app_engine, dataset_transaction
 from app.ingestion import load_sales, profile_olist, profile_sales
 from app.ingestion.completeness import complete_months
 from app.ingestion.reconciliation import reconcile
-from app.ingestion.staging import analyze_tables
+from app.ingestion.staging import analyze_tables, source_profile
 
 # olist_v1 has no refunds, discounts or tax data (spec 6.1).
 OLIST_CAPABILITIES = {"refunds": "unknown", "discounts": "unknown", "tax": "unknown"}
@@ -191,10 +191,7 @@ def load_core(dataset_id: int, job_id: int, attempt: int) -> None:
             ),
             {"ds": dataset_id},
         )
-        profile, options = conn.execute(
-            text("SELECT source_profile, import_options FROM meta.datasets WHERE dataset_id = :ds"),
-            {"ds": dataset_id},
-        ).one()
+        profile, options = source_profile(conn, dataset_id)
         if profile == profile_sales.PROFILE_NAME:
             load_sales.insert_core(conn, dataset_id)
             analyze_tables(conn)

@@ -59,6 +59,20 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   );
 }
 
+/** A scrollable table; `num` names the columns that hold right-aligned numbers. */
+export function Table({ columns, num = [], clickable = false, children }: {
+  columns: string[]; num?: string[]; clickable?: boolean; children: ReactNode;
+}) {
+  return (
+    <div className="table-wrap">
+      <table className={clickable ? "clickable" : undefined}>
+        <thead><tr>{columns.map((c) => <th key={c} className={num.includes(c) ? "num" : undefined}>{c}</th>)}</tr></thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
 export interface BarRow {
   key: string;
   cells: string[]; // the first cell is the row label, the rest are right-aligned values

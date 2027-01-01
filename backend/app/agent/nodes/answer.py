@@ -8,21 +8,19 @@ top-ranked evidence, and that answer is verified too: a run never returns an unv
 answer (if even the template failed, the run would fail).
 """
 
-from datetime import date
 from typing import Any
 
-from app.agent.evidence import EvidenceBuilder
+from app.agent.evidence import EvidenceBuilder, finding
 from app.agent.nodes import Deps, usage_update
 from app.agent.nodes.adhoc import adhoc_evidence
 from app.agent.nodes.ml import ml_answer, ml_evidence
-from app.agent.periods import describe_period
+from app.agent.periods import describe_period, period_from
 from app.agent.prompts.writer import build_messages
 from app.agent.schemas import AnswerDraft
 from app.agent.verify import verify
 from app.llm.base import LLMError
 from app.metrics.engine import catalogue, item_revenue_caveat
 from app.metrics.registry import get_registry
-from app.rca.engine import Period
 
 MAX_SEGMENTS = 10
 MAX_ANSWER_ATTEMPTS = 2  # the first draft plus one regeneration
@@ -44,12 +42,6 @@ MISSING_DATA_TEXT = {
 
 class TemplateVerificationError(RuntimeError):
     """The deterministic fallback failed verification; the run fails instead."""
-
-
-def _period(raw: dict[str, Any] | None) -> Period | None:
-    if not raw:
-        return None
-    return Period(date.fromisoformat(str(raw["start"])), date.fromisoformat(str(raw["end"])))
 
 
 def _first(ids: list[int | None]) -> int | None:
@@ -155,14 +147,11 @@ def _metric_answer(state: dict[str, Any], evidence: dict[str, dict]) -> dict[str
     for result in state["results"]:
         ids = result["evidence_ids"]
         name = evidence[_first_id(ids)]["label"] if _first_id(ids) else result["display_name"]
-        when = describe_period(_period(result["period"]))
+        when = describe_period(period_from(result["period"]))
         caveats.extend(result["caveats"])
         if result["status"] == "not_available":
-            findings.append({
-                "text": f"{result['display_name']} is not available for this dataset: "
-                        + "; ".join(result["missing"]) + ".",
-                "evidence_ids": [ids["value"]], "kind": "caveat",
-            })  # fmt: skip
+            name = f"{result['display_name']} is not available for this dataset"
+            findings.append(_unavailable(name, result["missing"], ids["value"]))
             continue
         if "segments" in ids:
             parts = [
@@ -170,30 +159,35 @@ def _metric_answer(state: dict[str, Any], evidence: dict[str, dict]) -> dict[str
                 for i in ids["segments"][:5]
             ]
             label = f" ({result['measure_used']})" if result.get("measure_used") else ""
-            findings.append({"text": f"{result['display_name']}{label} in {when}, by "
-                                     f"{result['dimension']}: " + "; ".join(parts) + ".",
-                             "evidence_ids": ids["segments"][:5], "kind": "context"})  # fmt: skip
+            text = f"{result['display_name']}{label} in {when}, by {result['dimension']}: "
+            findings.append(finding(text + "; ".join(parts) + ".", ids["segments"][:5], "context"))
         elif "cohorts" in ids:
-            findings.append({"text": f"{result['display_name']}: see the evidence for each "
-                                     "cohort's size and monthly retention.",
-                             "evidence_ids": ids["cohorts"], "kind": "context"})  # fmt: skip
+            text = f"{result['display_name']}: see the evidence for each cohort's size and "
+            findings.append(finding(text + "monthly retention.", ids["cohorts"], "context"))
         else:
             text = f"{name} in {when}: {_display(evidence, ids.get('value'))}"
             if result.get("measure_used"):
                 text += f" ({result['measure_used']})"
-            findings.append({"text": text + ".", "evidence_ids": [ids["value"]],
-                             "kind": "context"})  # fmt: skip
+            findings.append(finding(text + ".", [ids["value"]], "context"))
         if "baseline" in ids:
-            base_when = describe_period(_period(result["baseline"]["period"]))
+            base_when = describe_period(period_from(result["baseline"]["period"]))
             cited = [ids["baseline"], *(ids[k] for k in ("difference", "change") if k in ids)]
             text = f"Compared with {base_when} ({_display(evidence, ids['baseline'])})"
             if "difference" in ids:
                 text += f", the change is {_display(evidence, ids['difference'])}"
             if "change" in ids:
                 text += f" ({_display(evidence, ids['change'])})"
-            findings.append({"text": text + ".", "evidence_ids": cited, "kind": "change"})
+            findings.append(finding(text + ".", cited, "change"))
     summary = findings[0]["text"] if findings else "No result."
     return {"summary": summary, "findings": findings, "caveats": _caveats(state, caveats)}
+
+
+def _unavailable(what: str, missing: list[str], evidence_id: str) -> dict[str, Any]:
+    return finding(f"{what}: " + "; ".join(missing) + ".", [evidence_id], "caveat")
+
+
+def _cited(ids: dict[str, str], *keys: str) -> list[str]:
+    return [ids[k] for k in keys if k in ids]
 
 
 def _first_id(ids: dict[str, Any]) -> str | None:
@@ -204,8 +198,8 @@ def _first_id(ids: dict[str, Any]) -> str | None:
 def _rca_answer(state: dict[str, Any], evidence: dict[str, dict]) -> dict[str, Any]:
     rca = state["rca"]
     ids = rca["totals"]["evidence_ids"]
-    cur = describe_period(_period(rca["current"]))
-    base = describe_period(_period(rca["baseline"]))
+    cur = describe_period(period_from(rca["current"]))
+    base = describe_period(period_from(rca["baseline"]))
     label = rca["measure_used"]
     growth = f" ({_display(evidence, ids['growth'])})" if "growth" in ids else ""
     summary = (
@@ -213,42 +207,32 @@ def _rca_answer(state: dict[str, Any], evidence: dict[str, dict]) -> dict[str, A
         f"{_display(evidence, ids['revenue0'])} in {base}, a change of "
         f"{_display(evidence, ids['delta_revenue'])}{growth}."
     )
-    findings: list[dict[str, Any]] = [
-        {"text": summary, "kind": "change",
-         "evidence_ids": [ids[k] for k in ("revenue1", "revenue0", "delta_revenue", "growth")
-                          if k in ids]},
-    ]  # fmt: skip
+    cited = _cited(ids, "revenue1", "revenue0", "delta_revenue", "growth")
+    findings = [finding(summary, cited, "change")]
     if "volume_effect" in ids and "aov_effect" in ids:
-        findings.append({
-            "text": f"Orders went from {_display(evidence, ids.get('orders0'))} to "
-                    f"{_display(evidence, ids.get('orders1'))}: the volume effect is "
-                    f"{_display(evidence, ids['volume_effect'])} and the average order value "
-                    f"effect is {_display(evidence, ids['aov_effect'])}.",
-            "evidence_ids": [ids[k] for k in ("orders0", "orders1", "volume_effect",
-                                              "aov_effect") if k in ids],
-            "kind": "change",
-        })  # fmt: skip
+        findings.append(finding(
+            f"Orders went from {_display(evidence, ids.get('orders0'))} to "
+            f"{_display(evidence, ids.get('orders1'))}: the volume effect is "
+            f"{_display(evidence, ids['volume_effect'])} and the average order value "
+            f"effect is {_display(evidence, ids['aov_effect'])}.",
+            _cited(ids, "orders0", "orders1", "volume_effect", "aov_effect"), "change",
+        ))  # fmt: skip
     for kind, factors, limit in (("contributor", rca["contributors"], 3),
                                  ("offset", rca["offsets"], 2)):  # fmt: skip
         for f in factors[:limit]:
             e = f["evidence_ids"]
             share = f", {_display(evidence, e['share'])} of the change" if "share" in e else ""
-            findings.append({
-                "text": f"{f['segment']} ({f['dimension']}): "
-                        f"{_display(evidence, e.get('delta'))}{share}.",
-                "evidence_ids": list(e.values()), "kind": kind,
-            })  # fmt: skip
+            text = f"{f['segment']} ({f['dimension']}): {_display(evidence, e.get('delta'))}"
+            findings.append(finding(f"{text}{share}.", list(e.values()), kind))
     hist = rca["history"]
     if hist.get("status") == "ok" and "rank" in hist.get("evidence_ids", {}):
         h = hist["evidence_ids"]
-        findings.append({
-            "text": f"This is the {_display(evidence, h['rank'])} largest {hist['direction']} "
-                    f"among the last {_display(evidence, h.get('of_n'))} monthly changes "
-                    f"(median absolute change {_display(evidence, h.get('median_abs_change'))}).",
-            "evidence_ids": [v for k, v in h.items() if k in ("rank", "of_n",
-                                                            "median_abs_change")],
-            "kind": "context",
-        })  # fmt: skip
+        findings.append(finding(
+            f"This is the {_display(evidence, h['rank'])} largest {hist['direction']} "
+            f"among the last {_display(evidence, h.get('of_n'))} monthly changes "
+            f"(median absolute change {_display(evidence, h.get('median_abs_change'))}).",
+            [v for k, v in h.items() if k in ("rank", "of_n", "median_abs_change")], "context",
+        ))  # fmt: skip
     return {"summary": summary, "findings": findings, "caveats": _caveats(state, rca["caveats"])}
 
 
@@ -258,55 +242,40 @@ def rca_code_findings(rca: dict[str, Any], evidence: dict[str, dict]) -> list[di
     findings: list[dict[str, Any]] = []
     drill = rca["drilldown"]
     if drill.get("triggered"):
-        parts = [
-            f"{s['segment']} {_display(evidence, s['evidence_ids'].get('delta'))}"
-            for s in drill["segments"][:3]
-            if s.get("evidence_ids", {}).get("delta")
-        ]
-        if parts:
-            findings.append({
-                "text": f"Within {drill['parent']['segment']}, by {drill['dimension']}: "
-                        + "; ".join(parts) + ".",
-                "evidence_ids": [s["evidence_ids"]["delta"] for s in drill["segments"][:3]
-                                 if s.get("evidence_ids", {}).get("delta")],
-                "kind": "contributor",
-            })  # fmt: skip
-    cur = describe_period(_period(rca["current"]))
-    base = describe_period(_period(rca["baseline"]))
+        shown = [s for s in drill["segments"][:3] if s.get("evidence_ids", {}).get("delta")]
+        if shown:
+            ids = [s["evidence_ids"]["delta"] for s in shown]
+            parts = [f"{s['segment']} {_display(evidence, i)}"
+                     for s, i in zip(shown, ids, strict=True)]  # fmt: skip
+            text = f"Within {drill['parent']['segment']}, by {drill['dimension']}: "
+            findings.append(finding(text + "; ".join(parts) + ".", ids, "contributor"))
+    cur = describe_period(period_from(rca["current"]))
+    base = describe_period(period_from(rca["baseline"]))
 
     def show(ids: dict[str, str], key: str) -> str:
         return _display(evidence, ids.get(key))
 
-    c = rca["cancellations"].get("evidence_ids", {})
-    if rca["cancellations"]["status"] == "not_available":
-        findings.append({
-            "text": "Cancellations are not available: "
-                    + "; ".join(rca["cancellations"]["missing"]) + ".",
-            "evidence_ids": [rca["cancellations"]["evidence_id"]], "kind": "caveat",
-        })  # fmt: skip
-    else:
-        findings.append({
-        "text": f"Cancelled or unavailable orders: {show(c, 'cancelled1')} "
-                f"({show(c, 'rate1')} of orders placed) worth {show(c, 'cancelled_value1')} "
-                f"in {cur}, against {show(c, 'cancelled0')} ({show(c, 'rate0')}) worth "
-                f"{show(c, 'cancelled_value0')} in {base}.",
-        "evidence_ids": [c[k] for k in ("cancelled1", "rate1", "cancelled_value1", "cancelled0",
-                                        "rate0", "cancelled_value0") if k in c],
-        "kind": "context",
-    })  # fmt: skip
-    refunds = rca["refunds"]
-    if refunds["status"] == "not_available":
-        findings.append({
-            "text": "Refund impact is not available: " + "; ".join(refunds["missing"]) + ".",
-            "evidence_ids": [refunds["evidence_id"]], "kind": "caveat",
-        })  # fmt: skip
-    else:
-        r = refunds.get("evidence_ids", {})
-        findings.append({
-            "text": f"Refunds were {show(r, 'refunds1')} ({show(r, 'rate1')}) in {cur}, "
-                    f"against {show(r, 'refunds0')} ({show(r, 'rate0')}) in {base}.",
-            "evidence_ids": list(r.values()), "kind": "context",
-        })  # fmt: skip
+    for name, block in (("Cancellations are", rca["cancellations"]),
+                        ("Refund impact is", rca["refunds"])):  # fmt: skip
+        ids = block.get("evidence_ids", {})
+        if block["status"] == "not_available":
+            what = f"{name} not available"
+            findings.append(_unavailable(what, block["missing"], block["evidence_id"]))
+        elif block is rca["cancellations"]:
+            findings.append(finding(
+                f"Cancelled or unavailable orders: {show(ids, 'cancelled1')} "
+                f"({show(ids, 'rate1')} of orders placed) worth {show(ids, 'cancelled_value1')} "
+                f"in {cur}, against {show(ids, 'cancelled0')} ({show(ids, 'rate0')}) worth "
+                f"{show(ids, 'cancelled_value0')} in {base}.",
+                _cited(ids, "cancelled1", "rate1", "cancelled_value1", "cancelled0", "rate0",
+                       "cancelled_value0"), "context",
+            ))  # fmt: skip
+        else:
+            findings.append(finding(
+                f"Refunds were {show(ids, 'refunds1')} ({show(ids, 'rate1')}) in {cur}, "
+                f"against {show(ids, 'refunds0')} ({show(ids, 'rate0')}) in {base}.",
+                list(ids.values()), "context",
+            ))  # fmt: skip
     return findings
 
 
@@ -320,7 +289,7 @@ def _adhoc_answer(state: dict[str, Any], evidence: dict[str, dict]) -> dict[str,
         values = "; ".join(
             f"{p[-1]} {evidence[i]['display']}" for p, i in zip(parts, ids, strict=False)
         )
-        findings.append({"text": f"{head}{values}.", "evidence_ids": ids, "kind": "context"})
+        findings.append(finding(f"{head}{values}.", ids, "context"))
     if not findings:
         summary = "The query returned no numeric results."
     else:
@@ -462,7 +431,6 @@ def template_answer(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
 
 
 def respond(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
-    route = state["route"]
     intent = state.get("intent") or {}
     if state.get("draft") is not None and (state.get("verification") or {}).get("passed"):
         answer = dict(state["draft"])
@@ -477,16 +445,9 @@ def respond(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
                 raise TemplateVerificationError("; ".join(check.errors))
     elif state.get("answer") is not None:
         answer = state["answer"]
-    elif route == "clarification":
+    elif state["route"] == "clarification":
         text = intent.get("clarification") or "Could you rephrase the question?"
         answer = {"summary": text, "findings": [], "caveats": [], "clarification": text}
-    elif route == "adhoc":
-        answer = {
-            "summary": "Questions outside the metric catalogue are not supported yet; "
-            "ask about one of the catalogue's metrics.",
-            "findings": [],
-            "caveats": [],
-        }
     else:
         available = [m["display_name"] for m in catalogue(deps.ds) if m["available"]]
         missing = MISSING_DATA_TEXT.get(intent.get("missing_data") or "")

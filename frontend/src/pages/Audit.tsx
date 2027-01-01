@@ -5,7 +5,7 @@ import { SqlPanel } from "../components/AnswerView";
 import { useApp } from "../components/AppContext";
 import { Badge, ErrorBox, Loading, NeedsDataset } from "../components/Status";
 import { dateTime, ms, percent } from "../components/format";
-import { Card, Drawer, PageHeader, Stat, Stats } from "../components/ui";
+import { Card, Drawer, PageHeader, Stat, Stats, Table } from "../components/ui";
 import { useAsync } from "../components/useAsync";
 
 const PAGE = 20;
@@ -32,21 +32,16 @@ function RunDetailView({ runId }: { runId: string }) {
       {r.steps.length > 0 && (
         <div>
           <h2 className="section-title">Steps ({r.steps.length})</h2>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>#</th><th>Step</th><th>Status</th><th className="num">Time</th></tr></thead>
-              <tbody>
-                {r.steps.map((s, i) => (
-                  <tr key={s.step_id}>
-                    <td className="muted">{i + 1}</td>
-                    <td>{s.node}{s.attempt > 1 && ` (attempt ${s.attempt})`}
-                        {s.error && <div className="error small">{s.error}</div>}</td>
-                    <td><Badge value={s.status} /></td><td className="num">{ms(s.latency_ms)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table columns={["#", "Step", "Status", "Time"]} num={["Time"]}>
+            {r.steps.map((s, i) => (
+              <tr key={s.step_id}>
+                <td className="muted">{i + 1}</td>
+                <td>{s.node}{s.attempt > 1 && ` (attempt ${s.attempt})`}
+                    {s.error && <div className="error small">{s.error}</div>}</td>
+                <td><Badge value={s.status} /></td><td className="num">{ms(s.latency_ms)}</td>
+              </tr>
+            ))}
+          </Table>
         </div>
       )}
       <div>
@@ -95,36 +90,24 @@ function EvalRunView({ id }: { id: number }) {
       <Card title={`Benchmark run ${r.eval_run_id}`}
             note={`${r.llm_model ?? "–"} · ${dateTime(r.started_at)} · commit ${r.git_commit ?? "–"}`}>
         {r.summary && (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Measure</th><th className="num">Result</th></tr></thead>
-              <tbody>
-                {summaryRows(r.summary).map(([k, v]) => <tr key={k}><td>{k}</td><td className="num">{v}</td></tr>)}
-              </tbody>
-            </table>
-          </div>
+          <Table columns={["Measure", "Result"]} num={["Result"]}>
+            {summaryRows(r.summary).map(([k, v]) => <tr key={k}><td>{k}</td><td className="num">{v}</td></tr>)}
+          </Table>
         )}
       </Card>
       <Card title="Results by question">
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Id</th><th>Category</th><th>Question</th><th>Result</th><th>Checks</th><th className="num">Time</th></tr>
-            </thead>
-            <tbody>
-              {r.results.map((q) => (
-                <tr key={q.question_id}>
-                  <td className="muted">{q.question_id}</td><td>{q.category}</td><td>{q.question}</td>
-                  <td><Badge value={q.passed ? "passed" : "failed"} /></td>
-                  <td className="small muted">
-                    {Object.entries(q.pass_flags).map(([k, v]) => `${k.replaceAll("_", " ")}: ${String(v)}`).join(", ")}
-                  </td>
-                  <td className="num">{ms(q.latency_ms)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table columns={["Id", "Category", "Question", "Result", "Checks", "Time"]} num={["Time"]}>
+          {r.results.map((q) => (
+            <tr key={q.question_id}>
+              <td className="muted">{q.question_id}</td><td>{q.category}</td><td>{q.question}</td>
+              <td><Badge value={q.passed ? "passed" : "failed"} /></td>
+              <td className="small muted">
+                {Object.entries(q.pass_flags).map(([k, v]) => `${k.replaceAll("_", " ")}: ${String(v)}`).join(", ")}
+              </td>
+              <td className="num">{ms(q.latency_ms)}</td>
+            </tr>
+          ))}
+        </Table>
       </Card>
     </>
   );
@@ -178,22 +161,17 @@ export function Audit() {
           {!page && runs.loading && <Loading />}
           {page && (
             <Card>
-              <div className="table-wrap">
-                <table className="clickable">
-                  <thead><tr><th>Started</th><th>Question</th><th>Route</th><th>Status</th><th className="num">Time</th></tr></thead>
-                  <tbody>
-                    {page.items.map((r) => (
-                      <tr key={r.run_id} onClick={() => setRunId(r.run_id)}
-                          className={r.run_id === runId ? "selected" : ""}>
-                        <td>{dateTime(r.started_at)}</td>
-                        <td><button type="button" className="link">{r.question ?? "Direct API call"}</button></td>
-                        <td>{r.route ?? "–"}</td>
-                        <td><Badge value={r.status} /></td><td className="num">{ms(r.latency_ms)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <Table clickable columns={["Started", "Question", "Route", "Status", "Time"]} num={["Time"]}>
+                {page.items.map((r) => (
+                  <tr key={r.run_id} onClick={() => setRunId(r.run_id)}
+                      className={r.run_id === runId ? "selected" : ""}>
+                    <td>{dateTime(r.started_at)}</td>
+                    <td><button type="button" className="link">{r.question ?? "Direct API call"}</button></td>
+                    <td>{r.route ?? "–"}</td>
+                    <td><Badge value={r.status} /></td><td className="num">{ms(r.latency_ms)}</td>
+                  </tr>
+                ))}
+              </Table>
               <div className="pager">
                 <button type="button" className="secondary" disabled={offset === 0}
                         onClick={() => setOffset(Math.max(0, offset - PAGE))}>
@@ -217,21 +195,16 @@ export function Audit() {
           )}
           {evals.data && evals.data.items.length > 0 && (
             <Card title="Benchmark runs" note="select a run to see its results">
-              <div className="table-wrap">
-                <table className="clickable">
-                  <thead><tr><th>Id</th><th>Started</th><th>Commit</th><th>Model</th><th className="num">Passed</th></tr></thead>
-                  <tbody>
-                    {evals.data.items.map((e) => (
-                      <tr key={e.eval_run_id} onClick={() => setEvalId(e.eval_run_id)}
-                          className={e.eval_run_id === evalId ? "selected" : ""}>
-                        <td><button type="button" className="link">Run {e.eval_run_id}</button></td>
-                        <td>{dateTime(e.started_at)}</td><td>{e.git_commit ?? "–"}</td><td>{e.llm_model ?? "–"}</td>
-                        <td className="num">{e.summary ? `${e.summary.passed} / ${e.summary.questions}` : "not finished"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <Table clickable columns={["Id", "Started", "Commit", "Model", "Passed"]} num={["Passed"]}>
+                {evals.data.items.map((e) => (
+                  <tr key={e.eval_run_id} onClick={() => setEvalId(e.eval_run_id)}
+                      className={e.eval_run_id === evalId ? "selected" : ""}>
+                    <td><button type="button" className="link">Run {e.eval_run_id}</button></td>
+                    <td>{dateTime(e.started_at)}</td><td>{e.git_commit ?? "–"}</td><td>{e.llm_model ?? "–"}</td>
+                    <td className="num">{e.summary ? `${e.summary.passed} / ${e.summary.questions}` : "not finished"}</td>
+                  </tr>
+                ))}
+              </Table>
             </Card>
           )}
           {evalId !== null && <EvalRunView id={evalId} />}

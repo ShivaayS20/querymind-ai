@@ -8,6 +8,7 @@ import hashlib
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Any, Literal, get_args
 
 import yaml
 from sqlalchemy import text
@@ -16,6 +17,9 @@ from app.db import app_engine
 from app.sqlguard.validator import Rejection, validate
 
 REGISTRY_PATH = Path(__file__).resolve().parents[2] / "metrics" / "registry.yaml"
+
+Dimension = Literal["category", "region", "state", "customer_type"]
+DIMENSIONS: tuple[str, ...] = get_args(Dimension)
 
 TOTAL_GROUP = "'total'"
 GRAIN_EXPR = {
@@ -138,11 +142,15 @@ def validate_templates(metrics: dict[str, Metric]) -> None:
         raise RegistryError("invalid metric templates:\n  " + "\n  ".join(errors))
 
 
-def load_registry(path: Path = REGISTRY_PATH) -> dict[str, Metric]:
+def read_registry(path: Path) -> dict[str, Any]:
     try:
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise RegistryError(f"cannot read {path}: {exc}") from exc
+
+
+def load_registry(path: Path = REGISTRY_PATH) -> dict[str, Metric]:
+    document = read_registry(path)
     metrics: dict[str, Metric] = {}
     for raw in document.get("metrics") or []:
         metric = _parse_metric(raw)

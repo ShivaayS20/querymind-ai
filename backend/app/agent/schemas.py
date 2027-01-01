@@ -12,17 +12,15 @@ from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, Field, create_model
 
-from app.metrics.registry import get_registry
+from app.metrics.registry import Dimension, get_registry
 
 IntentName = Literal["metric_lookup", "rca", "adhoc", "forecast", "anomaly", "unsupported"]
-Dimension = Literal["category", "region", "state", "customer_type"]
 # Things people ask a sales dataset for that no profile records. The model may only name one
 # of these; the sentence the user sees is written by code.
 MissingData = Literal[
     "profit", "cost", "stock", "marketing", "targets", "staff", "competitors", "reviews",
     "website_traffic",
 ]  # fmt: skip
-DIMENSIONS: tuple[str, ...] = ("category", "region", "state", "customer_type")
 
 
 class PeriodSpec(BaseModel):

@@ -2,23 +2,15 @@
 
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 from sqlalchemy import text
 
-from app.config import get_settings
 from app.ingestion import load_core as load_core_module
 from app.ingestion.load_core import load_core
 from tests.fixtures import olist_files
 from tests.fixtures.ingest import core_rows, mark_running, prepare_dataset, run_pipeline
 from tests.fixtures.synthetic import SyntheticIds
-
-
-@pytest.fixture
-def upload_dir(tmp_path: Path, monkeypatch) -> Path:
-    monkeypatch.setattr(get_settings(), "upload_dir", str(tmp_path))
-    return tmp_path
 
 
 @pytest.fixture

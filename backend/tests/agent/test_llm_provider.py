@@ -15,9 +15,8 @@ from app.llm.fake import FakeLLM
 from app.llm.gemini import GeminiProvider
 from app.metrics.engine import DatasetInfo
 from tests.agent.agent_helpers import LAST_MONTH, intent
+from tests.agent.agent_helpers import REVENUE as GOOD
 from tests.fixtures.synthetic import SyntheticIds
-
-GOOD = intent(metric_keys=["revenue"], periods=LAST_MONTH)
 
 
 def gemini_reply(text: str, status: int = 200) -> httpx.Response:

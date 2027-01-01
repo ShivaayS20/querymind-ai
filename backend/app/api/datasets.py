@@ -11,7 +11,7 @@ from sqlalchemy import text
 from app.api.deps import AnyOwnedDataset, CurrentUser, FullUser
 from app.api.errors import ApiError
 from app.config import get_settings
-from app.db import app_engine
+from app.db import app_engine, fetch_all, fetch_one
 from app.ingestion.upload import handle_upload, preview_sales_file
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
@@ -22,20 +22,13 @@ def _public(dataset: dict[str, Any]) -> dict[str, Any]:
 
 
 def _latest_job(conn, dataset_id: int) -> dict[str, Any] | None:
-    row = (
-        conn.execute(
-            text(
-                "SELECT job_id, status, stage, attempt, max_attempts, error_message, "
-                "heartbeat_at, created_at, started_at, finished_at "
-                "FROM meta.ingestion_jobs WHERE dataset_id = :ds "
-                "ORDER BY job_id DESC LIMIT 1"
-            ),
-            {"ds": dataset_id},
-        )
-        .mappings()
-        .one_or_none()
+    return fetch_one(
+        conn,
+        "SELECT job_id, status, stage, attempt, max_attempts, error_message, "
+        "heartbeat_at, created_at, started_at, finished_at "
+        "FROM meta.ingestion_jobs WHERE dataset_id = :ds ORDER BY job_id DESC LIMIT 1",
+        {"ds": dataset_id},
     )
-    return dict(row) if row else None
 
 
 def _upload_dir_of(conn, dataset_id: int) -> Path | None:
@@ -75,35 +68,31 @@ async def preview_dataset(
 @router.get("")
 def list_datasets(user: CurrentUser) -> list[dict[str, Any]]:
     with app_engine().connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT d.dataset_id, d.name, d.source_profile, d.currency, d.status, "
-                "d.created_at, d.ready_at, j.status AS job_status, j.stage AS job_stage "
-                "FROM meta.datasets d "
-                "LEFT JOIN LATERAL (SELECT status, stage FROM meta.ingestion_jobs "
-                "  WHERE dataset_id = d.dataset_id ORDER BY job_id DESC LIMIT 1) j ON true "
-                "WHERE d.owner_user_id = :uid ORDER BY d.dataset_id"
-            ),
+        return fetch_all(
+            conn,
+            "SELECT d.dataset_id, d.name, d.source_profile, d.currency, d.status, "
+            "d.created_at, d.ready_at, j.status AS job_status, j.stage AS job_stage "
+            "FROM meta.datasets d "
+            "LEFT JOIN LATERAL (SELECT status, stage FROM meta.ingestion_jobs "
+            "  WHERE dataset_id = d.dataset_id ORDER BY job_id DESC LIMIT 1) j ON true "
+            "WHERE d.owner_user_id = :uid ORDER BY d.dataset_id",
             {"uid": user.user_id},
-        ).mappings()
-        return [dict(r) for r in rows]
+        )
 
 
 @router.get("/{dataset_id}")
 def get_dataset(dataset: AnyOwnedDataset) -> dict[str, Any]:
     with app_engine().connect() as conn:
-        files = conn.execute(
-            text(
-                "SELECT logical_table, original_filename, size_bytes, rows_read, rows_loaded, "
-                "rows_rejected FROM meta.dataset_files WHERE dataset_id = :id "
-                "ORDER BY logical_table"
-            ),
+        files = fetch_all(
+            conn,
+            "SELECT logical_table, original_filename, size_bytes, rows_read, rows_loaded, "
+            "rows_rejected FROM meta.dataset_files WHERE dataset_id = :id ORDER BY logical_table",
             {"id": dataset["dataset_id"]},
-        ).mappings()
+        )
         return {
             **_public(dataset),
             "job": _latest_job(conn, dataset["dataset_id"]),
-            "files": [dict(f) for f in files],
+            "files": files,
         }
 
 
@@ -111,19 +100,13 @@ def get_dataset(dataset: AnyOwnedDataset) -> dict[str, Any]:
 def get_quality(dataset: AnyOwnedDataset) -> dict[str, Any]:
     """The quality issues grouped by check, plus the reconciliation summary."""
     with app_engine().connect() as conn:
-        rows = (
-            conn.execute(
-                text(
-                    "SELECT q.check_name, q.severity, q.column_name, q.affected_rows, q.amount, "
-                    "q.action_taken, q.details, f.logical_table "
-                    "FROM meta.data_quality_issues q "
-                    "LEFT JOIN meta.dataset_files f ON f.file_id = q.file_id "
-                    "WHERE q.dataset_id = :ds ORDER BY q.issue_id"
-                ),
-                {"ds": dataset["dataset_id"]},
-            )
-            .mappings()
-            .all()
+        rows = fetch_all(
+            conn,
+            "SELECT q.check_name, q.severity, q.column_name, q.affected_rows, q.amount, "
+            "q.action_taken, q.details, f.logical_table FROM meta.data_quality_issues q "
+            "LEFT JOIN meta.dataset_files f ON f.file_id = q.file_id "
+            "WHERE q.dataset_id = :ds ORDER BY q.issue_id",
+            {"ds": dataset["dataset_id"]},
         )
     checks: dict[str, list[dict[str, Any]]] = {}
     classes: list[dict[str, Any]] = []

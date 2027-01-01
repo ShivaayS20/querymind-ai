@@ -5,21 +5,15 @@ engine, both running registry templates through sqlguard. The LLM chose only the
 keys, periods, dimensions and filters, all validated before this point.
 """
 
-from datetime import date
 from decimal import Decimal
 from typing import Any
 
 from app.agent.nodes import Deps, audit_ctx
+from app.agent.periods import period_from
 from app.metrics.engine import change, compute
 from app.metrics.registry import get_registry
-from app.rca.engine import Period, run_rca
+from app.rca.engine import run_rca
 from app.rca.templates import DIMENSIONS as RCA_DIMENSIONS
-
-
-def _period(raw: dict[str, Any] | None) -> Period | None:
-    if not raw:
-        return None
-    return Period(date.fromisoformat(str(raw["start"])), date.fromisoformat(str(raw["end"])))
 
 
 def build_plan(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
@@ -87,7 +81,7 @@ def run_templates(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
     ctx = audit_ctx(state)
     results = []
     for item in state["plan"]["items"]:
-        current = _period(item["current"])
+        current = period_from(item["current"])
         result = compute(
             deps.ds, item["metric"], current.start, current.end, ctx, dimension=item["dimension"]
         )
@@ -100,7 +94,7 @@ def run_templates(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
                 breakdown=None,
                 dimension=None,
             )
-        baseline = _period(item["baseline"])
+        baseline = period_from(item["baseline"])
         if baseline and result["status"] != "not_available" and result["breakdown"] is None:
             prior = compute(
                 deps.ds,
@@ -133,9 +127,9 @@ def decompose(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
     plan = state["plan"]
     result = run_rca(
         deps.ds,
-        _period(plan["current"]),
+        period_from(plan["current"]),
         audit_ctx(state),
-        baseline=_period(plan["baseline"]),
+        baseline=period_from(plan["baseline"]),
         dimensions=plan["dimensions"],
         metric=plan["metric"],
     )

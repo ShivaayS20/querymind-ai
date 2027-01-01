@@ -11,10 +11,11 @@ The anchor is the dataset's last complete month, not today's date:
 """
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from typing import Any
 
 from app.agent.schemas import PeriodSpec
+from app.ingestion.completeness import last_day
 from app.metrics.engine import DatasetInfo, months_between
 from app.rca.engine import Period, add_months
 
@@ -31,16 +32,19 @@ class Resolved:
     warning: str | None = None
 
 
-def month_end(month: date) -> date:
-    return add_months(month, 1) - timedelta(days=1)
+def period_from(raw: dict[str, Any] | None) -> Period | None:
+    """The Period of a {"start", "end"} mapping (dates or ISO text) from the run's state."""
+    if not raw:
+        return None
+    return Period(date.fromisoformat(str(raw["start"])), date.fromisoformat(str(raw["end"])))
 
 
 def _span(start_month: date, months: int) -> Period:
-    return Period(start_month, month_end(add_months(start_month, months - 1)))
+    return Period(start_month, last_day(add_months(start_month, months - 1)))
 
 
 def describe_period(period: Period) -> str:
-    if period.start.day == 1 and period.end == month_end(period.start):
+    if period.start.day == 1 and period.end == last_day(period.start):
         return period.start.strftime("%Y-%m")
     return f"{period.start.isoformat()} to {period.end.isoformat()}"
 
@@ -90,7 +94,7 @@ def _nearest_complete(period: Period, complete: list[date]) -> Period:
     def distance(m: date) -> int:
         if m > period.end:
             return (m - period.end).days
-        return (period.start - month_end(m)).days
+        return (period.start - last_day(m)).days
 
     return _span(min(complete, key=lambda m: (distance(m), m)), 1)
 

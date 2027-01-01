@@ -1,7 +1,5 @@
 """One focused fixture per §6.4 validation rule: the action taken and the issue row."""
 
-from pathlib import Path
-
 import pytest
 
 from app.config import get_settings
@@ -11,12 +9,6 @@ from app.ingestion.validate import validate
 from tests.fixtures import olist_files
 from tests.fixtures.ingest import issue, issues, prepare_dataset, quarantined
 from tests.fixtures.synthetic import SyntheticIds
-
-
-@pytest.fixture
-def upload_dir(tmp_path: Path, monkeypatch) -> Path:
-    monkeypatch.setattr(get_settings(), "upload_dir", str(tmp_path))
-    return tmp_path
 
 
 @pytest.fixture

@@ -3,10 +3,10 @@ import { api } from "../api/client";
 import { useApp } from "../components/AppContext";
 import { Chart } from "../components/Plot";
 import { Badge, Caveats, ErrorBox, Loading, NeedsDataset } from "../components/Status";
-import { byUnit, currencySymbol, comparablePeriod, money, percent, periodText, segmentName } from "../components/format";
+import { byUnit, comparablePeriod, money, moneyAxis, percent, periodText, segmentName } from "../components/format";
 import { BarTable, Card, PageHeader, Stat, Stats } from "../components/ui";
 import { useAsync } from "../components/useAsync";
-import type { Kpi, Segment } from "../api/types";
+import type { Kpi, MetricResult, Segment } from "../api/types";
 
 /** The change on the previous period. All three KPIs (revenue, orders, AOV) are better when higher. */
 function KpiNote({ kpi, currency }: { kpi: Kpi; currency: string }) {
@@ -30,6 +30,20 @@ function SegmentTable({ name, segments, currency }: { name: string; segments: Se
               rows={segments.map((x) => ({
                 key: x.segment, cells: [segmentName(x.segment, name), money(x.value, currency)], bar: x.value,
               }))} />
+  );
+}
+
+/** One metric over time, as a small line chart. */
+function SeriesChart({ title, name, result, label, period, layout }: {
+  title: string; name: string; result: MetricResult | null; label: string; period: string;
+  layout: Record<string, unknown>;
+}) {
+  if (!result) return null;
+  const points = result.series ?? [];
+  return (
+    <Chart title={title} subtitle={`${result.measure_used ?? label} · ${period}`} height={220} layout={layout}
+           data={[{ type: "scatter", mode: "lines", name, line: { width: 2 },
+                    x: points.map((p) => p.period), y: points.map((p) => p.value) }]} />
   );
 }
 
@@ -64,7 +78,7 @@ export function Dashboard() {
   const d = dash.data;
   const currency = detail.data?.currency ?? "BRL";
   const period = d ? periodText(d.period) : "";
-  const moneyAxis = { yaxis: { tickprefix: `${currencySymbol(currency)} `, tickformat: "~s", hoverformat: ",.2f" } };
+  const amounts = { yaxis: { ...moneyAxis(currency), hoverformat: ",.2f" } };
   return (
     <section className="stack">
       <PageHeader title="Dashboard"
@@ -115,23 +129,13 @@ export function Dashboard() {
                   }]
                 : []),
             ]}
-            layout={moneyAxis}
+            layout={amounts}
           />
           <div className="grid-2">
-            {orders.data && (
-              <Chart title="Orders" subtitle={`${orders.data.measure_used ?? "order volume"} · ${period}`} height={220}
-                     data={[{ type: "scatter", mode: "lines", name: "Orders", line: { width: 2 },
-                              x: (orders.data.series ?? []).map((p) => p.period),
-                              y: (orders.data.series ?? []).map((p) => p.value) }]}
-                     layout={{ yaxis: { rangemode: "tozero" } }} />
-            )}
-            {aov.data && (
-              <Chart title="Average order value" subtitle={`${aov.data.measure_used ?? "AOV"} · ${period}`} height={220}
-                     data={[{ type: "scatter", mode: "lines", name: "AOV", line: { width: 2 },
-                              x: (aov.data.series ?? []).map((p) => p.period),
-                              y: (aov.data.series ?? []).map((p) => p.value) }]}
-                     layout={moneyAxis} />
-            )}
+            <SeriesChart title="Orders" name="Orders" result={orders.data} label="order volume" period={period}
+                         layout={{ yaxis: { rangemode: "tozero" } }} />
+            <SeriesChart title="Average order value" name="AOV" result={aov.data} label="AOV" period={period}
+                         layout={amounts} />
             <Card title="Top categories" note={`${d.top_categories.measure_used ?? "revenue"} · ${period}`}>
               <SegmentTable name="category" segments={d.top_categories.segments} currency={currency} />
             </Card>

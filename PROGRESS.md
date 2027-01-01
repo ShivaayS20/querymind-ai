@@ -547,6 +547,21 @@ Tried and rejected: the date filter alone (worse: the planner switched to nested
 
 No new dependency.
 
+## After Day 10 — Duplicate code removed (2026-12-25)
+
+A clean-up only: no feature, prompt, SQL template, API response or page was meant to change.
+
+- [x] One definition each for the breakdown dimensions, period parsing, the last day of a month, the registry file reader and the benchmark paths (each had 2–4 copies).
+- [x] `app/db.py`: `fetch_all`, `fetch_one` and `fetch_page` replace the repeated "run a query, turn the rows into dictionaries" code in the API.
+- [x] `app/ingestion/issues.py` writes every data quality issue; validation, sales files and reconciliation each had their own copy of that SQL. The validation rules are now short lists of rules.
+- [x] The answer step builds its sentences through one helper. Removed: an unreachable "not supported yet" answer and an unused TypeScript type.
+- [x] Tests: the `upload_dir` fixture (6 copies) is in `tests/conftest.py`, the sample question and answer in `agent_helpers.py`.
+- [x] Frontend: one `Table` component replaces 17 hand-written table wrappers; one chart component for the two small dashboard charts.
+
+Checks, before and after: 630 backend tests pass, Ruff clean, 26 frontend tests pass, type check and build clean. API responses, answers, writer prompts, SQL and loaded rows recorded on a throwaway test database are identical, and so is the page HTML the frontend tests produce. The benchmark was not run again.
+
+Size: 31,131 → 30,780 lines in the working folder, all file types (`backend/app` 9,300 → 9,084).
+
 ## Deviations from spec
 
 - **Role defaults and the `set_config` privilege are set in `backend/db-init/01-init.sh`, not in the Alembic migration** (Day 1 lists them under migrations). `ALTER ROLE … SET` needs CREATEROLE, and changing `set_config`'s ACL needs the function owner (the superuser). `qm_owner` is deliberately neither. Spec §5.1 allows `postgres` for one-time setup. The `set_config` revoke is applied to `template1` before the app database is created, so every database created later (including test databases) inherits it.

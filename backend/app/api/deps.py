@@ -11,7 +11,7 @@ from sqlalchemy import text
 from app.api.errors import ApiError
 from app.api.security import decode_token
 from app.config import get_settings
-from app.db import app_engine
+from app.db import app_engine, fetch_one
 
 _bearer = HTTPBearer(auto_error=False)
 DEMO_MESSAGE = "The demo is view-only."
@@ -69,22 +69,17 @@ def load_owned_dataset(dataset_id: int, user: User, *, require_ready: bool) -> d
     it is never taken from LLM output.
     """
     with app_engine().connect() as conn:
-        row = (
-            conn.execute(
-                text(
-                    f"SELECT {DATASET_COLUMNS} FROM meta.datasets "
-                    "WHERE dataset_id = :id AND owner_user_id = :uid"
-                ),
-                {"id": dataset_id, "uid": user.user_id},
-            )
-            .mappings()
-            .one_or_none()
+        row = fetch_one(
+            conn,
+            f"SELECT {DATASET_COLUMNS} FROM meta.datasets "
+            "WHERE dataset_id = :id AND owner_user_id = :uid",
+            {"id": dataset_id, "uid": user.user_id},
         )
     if row is None:
         raise ApiError(404, "dataset not found")
     if require_ready and row["status"] != "ready":
         raise ApiError(409, "dataset is not ready", {"status": row["status"]})
-    return dict(row)
+    return row
 
 
 def owned_dataset(require_ready: bool) -> Callable[..., dict[str, Any]]:

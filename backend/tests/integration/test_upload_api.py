@@ -2,9 +2,7 @@
 
 import io
 import uuid
-from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 from sqlalchemy import Engine, text
@@ -12,12 +10,6 @@ from sqlalchemy import Engine, text
 from app.config import get_settings
 from app.ingestion import profile_olist
 from tests.fixtures import olist_files
-
-
-@pytest.fixture
-def upload_dir(tmp_path: Path, monkeypatch) -> Path:
-    monkeypatch.setattr(get_settings(), "upload_dir", str(tmp_path))
-    return tmp_path
 
 
 def files_payload(data: dict | None = None, *, rename: dict[str, str] | None = None) -> list:

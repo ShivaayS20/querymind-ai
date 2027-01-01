@@ -7,12 +7,13 @@ import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import NullPool
 
 from app.config import get_settings
+from app.db import bind_dataset
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
@@ -38,33 +39,22 @@ def run_migrations(owner_url: str) -> None:
     command.upgrade(cfg, "head")
 
 
-def _admin_engine() -> Engine:
+def _admin(sql: str) -> None:
     # CREATE/DROP DATABASE cannot run inside a transaction.
-    return create_engine(role_urls()["owner"], poolclass=NullPool, isolation_level="AUTOCOMMIT")
+    engine = create_engine(role_urls()["owner"], poolclass=NullPool, isolation_level="AUTOCOMMIT")
+    with engine.connect() as conn:
+        conn.execute(text(sql))
+    engine.dispose()
 
 
 def create_empty_database() -> str:
     name = f"qm_test_{uuid.uuid4().hex[:12]}"
-    engine = _admin_engine()
-    with engine.connect() as conn:
-        conn.execute(text(f'CREATE DATABASE "{name}"'))
-    engine.dispose()
+    _admin(f'CREATE DATABASE "{name}"')
     return name
 
 
 def drop_database(name: str) -> None:
-    engine = _admin_engine()
-    with engine.connect() as conn:
-        conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
-    engine.dispose()
-
-
-def bind_dataset(conn: Connection, dataset_id: int) -> None:
-    """Bind the RLS context for the current transaction only (SET LOCAL semantics)."""
-    conn.execute(
-        text("SELECT set_config('app.dataset_id', :dataset_id, true)"),
-        {"dataset_id": str(dataset_id)},
-    )
+    _admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
 
 def create_dataset(conn: Connection, name: str = "test") -> int:

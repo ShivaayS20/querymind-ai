@@ -16,6 +16,11 @@ CURRENCY_SYMBOLS = {"BRL": "R$", "INR": "₹", "USD": "$", "EUR": "€", "GBP": 
 MILLION = Decimal(1_000_000)
 
 
+def finding(text: str, evidence_ids: list[str], kind: str) -> dict[str, Any]:
+    """One sentence of an answer with the evidence items behind it."""
+    return {"text": text, "evidence_ids": evidence_ids, "kind": kind}
+
+
 def _round(value: Decimal, places: int) -> Decimal:
     return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
 

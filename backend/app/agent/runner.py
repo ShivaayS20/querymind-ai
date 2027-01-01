@@ -18,7 +18,7 @@ from app.agent.nodes.answer import TemplateVerificationError
 from app.api.runs import json_numbers
 from app.audit import store
 from app.audit.steps import RunTimeout, StateViolation, StepLimitExceeded
-from app.db import app_engine
+from app.db import app_engine, fetch_all
 from app.llm.base import LLMError, LLMOutputError, LLMProvider
 from app.metrics.engine import DatasetInfo, MetricError
 from app.rca.engine import RcaError
@@ -50,17 +50,15 @@ def prior_intent(
 
 def run_queries(run_id: uuid.UUID) -> list[dict[str, Any]]:
     with app_engine().connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT q.query_id, s.node, q.origin, q.metric_key, q.sql_text, "
-                "q.validation_status, q.rejection_reason, q.execution_status, q.row_count, "
-                "q.truncated, q.latency_ms FROM meta.audit_queries q "
-                "LEFT JOIN meta.audit_steps s ON s.step_id = q.step_id "
-                "WHERE q.run_id = :r ORDER BY q.query_id"
-            ),
+        return fetch_all(
+            conn,
+            "SELECT q.query_id, s.node, q.origin, q.metric_key, q.sql_text, "
+            "q.validation_status, q.rejection_reason, q.execution_status, q.row_count, "
+            "q.truncated, q.latency_ms FROM meta.audit_queries q "
+            "LEFT JOIN meta.audit_steps s ON s.step_id = q.step_id "
+            "WHERE q.run_id = :r ORDER BY q.query_id",
             {"r": run_id},
-        ).mappings()
-        return [dict(r) for r in rows]
+        )
 
 
 def _failure_message(exc: Exception) -> str:

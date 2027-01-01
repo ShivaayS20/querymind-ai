@@ -127,5 +127,3 @@ export const api = {
   evalRuns: () => request<Page<EvalRun>>("GET", "/evaluation/runs"),
   evalRun: (id: number) => request<EvalRunDetail>("GET", `/evaluation/runs/${id}`),
 };
-
-export type Api = typeof api;

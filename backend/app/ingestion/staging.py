@@ -11,6 +11,15 @@ from app.ingestion.errors import DeterministicIngestionError
 from app.ingestion.files import iter_rows
 
 
+def source_profile(conn: Connection, dataset_id: int) -> tuple[str, dict | None]:
+    """The dataset's profile name and, for a sales file, its confirmed import options."""
+    row = conn.execute(
+        text("SELECT source_profile, import_options FROM meta.datasets WHERE dataset_id = :ds"),
+        {"ds": dataset_id},
+    ).one()
+    return row.source_profile, row.import_options
+
+
 def delete_staging_rows(conn: Connection, dataset_id: int) -> None:
     for lf in profile_olist.FILES:
         conn.execute(
@@ -20,8 +29,8 @@ def delete_staging_rows(conn: Connection, dataset_id: int) -> None:
     conn.execute(text("DELETE FROM staging.sales_lines WHERE dataset_id = :ds"), {"ds": dataset_id})
 
 
-def _copy_file(conn: Connection, dataset_id: int, lf, path: Path, kind: str) -> int:
-    rows = iter_rows(path, kind)
+def _copy_file(conn: Connection, dataset_id: int, lf, path: Path) -> int:
+    rows = iter_rows(path, path.suffix.lstrip(".").lower())
     header = [(h or "").strip() for h in next(rows, None) or []]
     # Position of each profile column in this file (None when the file lacks it).
     positions = [header.index(c) if c in header else None for c in lf.columns]
@@ -40,13 +49,6 @@ def _copy_file(conn: Connection, dataset_id: int, lf, path: Path, kind: str) -> 
             count += 1
     rows.close()
     return count
-
-
-def _set_rows_read(conn: Connection, file_id: int, rows: int) -> None:
-    conn.execute(
-        text("UPDATE meta.dataset_files SET rows_read = :n WHERE file_id = :id"),
-        {"n": rows, "id": file_id},
-    )
 
 
 def analyze_tables(conn: Connection) -> None:
@@ -75,21 +77,18 @@ def load_staging(dataset_id: int) -> dict[str, int]:
             raise DeterministicIngestionError(f"stored files are missing: {', '.join(missing)}")
 
         delete_staging_rows(conn, dataset_id)
-        profile, options = conn.execute(
-            text("SELECT source_profile, import_options FROM meta.datasets WHERE dataset_id = :ds"),
-            {"ds": dataset_id},
-        ).one()
+        profile, options = source_profile(conn, dataset_id)
         for f in files:
-            if profile == profile_sales.PROFILE_NAME:
-                counts[f.logical_table] = load_sales.copy_lines(
-                    conn, dataset_id, upload_dir / f.storage_path, options
-                )
-                _set_rows_read(conn, f.file_id, counts[f.logical_table])
-                continue
-            lf = profile_olist.BY_LOGICAL_TABLE[f.logical_table]
             path = upload_dir / f.storage_path
-            kind = path.suffix.lstrip(".").lower()
-            counts[f.logical_table] = _copy_file(conn, dataset_id, lf, path, kind)
-            _set_rows_read(conn, f.file_id, counts[f.logical_table])
+            if profile == profile_sales.PROFILE_NAME:
+                rows = load_sales.copy_lines(conn, dataset_id, path, options)
+            else:
+                lf = profile_olist.BY_LOGICAL_TABLE[f.logical_table]
+                rows = _copy_file(conn, dataset_id, lf, path)
+            counts[f.logical_table] = rows
+            conn.execute(
+                text("UPDATE meta.dataset_files SET rows_read = :n WHERE file_id = :id"),
+                {"n": rows, "id": f.file_id},
+            )
         analyze_tables(conn)
     return counts

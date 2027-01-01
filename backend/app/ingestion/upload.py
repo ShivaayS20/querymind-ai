@@ -13,6 +13,8 @@ import json
 import shutil
 import tempfile
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -41,6 +43,17 @@ class StoredFile:
     sha256: str
     size_bytes: int
     logical_table: str | None = None
+
+
+@contextmanager
+def _readable(filename: str) -> Iterator[None]:
+    """Turn any failure to read the file into an answer for the user."""
+    try:
+        yield
+    except SalesFileError as exc:
+        raise ApiError(422, str(exc), {"file": filename}) from exc
+    except Exception as exc:  # unreadable spreadsheet or CSV
+        raise ApiError(400, "file could not be read", {"file": filename}) from exc
 
 
 async def _store(
@@ -100,10 +113,8 @@ def _identify(stored: list[StoredFile]) -> None:
     problems: list[dict] = []
     seen: dict[str, str] = {}
     for f in stored:
-        try:
+        with _readable(f.original_filename):
             header = read_header(f.path, f.kind)
-        except Exception as exc:  # unreadable spreadsheet or CSV
-            raise ApiError(400, "file could not be read", {"file": f.original_filename}) from exc
         result = profile_olist.identify(header)
         if result.not_used:
             problems.append(
@@ -248,25 +259,15 @@ async def preview_sales_file(
     options = _options(mapping) if mapping else None
     with tempfile.TemporaryDirectory() as folder:
         stored = await _store(file, Path(folder), 0, 0, utf8_only=False)
-        try:
+        with _readable(stored.original_filename):
             return await asyncio.to_thread(_preview, stored, options, sheet)
-        except SalesFileError as exc:
-            raise ApiError(422, str(exc), {"file": stored.original_filename}) from exc
-        except Exception as exc:  # unreadable spreadsheet or CSV
-            raise ApiError(
-                400, "file could not be read", {"file": stored.original_filename}
-            ) from exc
 
 
 def _accept_sales(stored: list[StoredFile], options: ImportOptions) -> None:
     """Refuse a file the job would reject anyway, while the user can still fix the mapping."""
     f = stored[0]
-    try:
+    with _readable(f.original_filename):
         result = _check(f, options)
-    except SalesFileError as exc:
-        raise ApiError(422, str(exc), {"file": f.original_filename}) from exc
-    except Exception as exc:
-        raise ApiError(400, "file could not be read", {"file": f.original_filename}) from exc
     if result["blocking"]:
         raise ApiError(422, result["blocking"], {"file": f.original_filename})
     f.logical_table = SALES_TABLE

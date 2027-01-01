@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import type { ImportMapping, SalesPreview } from "../api/types";
 import { count, money, rangeText, segmentName } from "./format";
 import { Caveats, ErrorBox, Loading } from "./Status";
-import { Card, Stat, Stats } from "./ui";
+import { Card, Stat, Stats, Table } from "./ui";
 import { errorText } from "./useAsync";
 
 const CURRENCIES: [string, string][] = [
@@ -57,22 +57,17 @@ function PreviewCheck({ preview, currency }: { preview: SalesPreview; currency: 
       <ErrorBox message={c.blocking} />
       <Caveats items={c.warnings} />
       {c.problems.length > 0 && (
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Not loaded</th><th className="num">Rows</th><th>Examples</th></tr></thead>
-            <tbody>
-              {c.problems.map((p) => (
-                <tr key={p.problem}>
-                  <td>{PROBLEMS[p.problem] ?? segmentName(p.problem)}</td>
-                  <td className="num">{count(p.rows)}</td>
-                  <td className="muted">
-                    {p.examples.map((e) => `row ${e.row}${e.value ? ` (${e.value})` : ""}`).join(", ")}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table columns={["Not loaded", "Rows", "Examples"]} num={["Rows"]}>
+          {c.problems.map((p) => (
+            <tr key={p.problem}>
+              <td>{PROBLEMS[p.problem] ?? segmentName(p.problem)}</td>
+              <td className="num">{count(p.rows)}</td>
+              <td className="muted">
+                {p.examples.map((e) => `row ${e.row}${e.value ? ` (${e.value})` : ""}`).join(", ")}
+              </td>
+            </tr>
+          ))}
+        </Table>
       )}
     </div>
   );
@@ -194,30 +189,25 @@ export function SalesUpload({ onUploaded }: { onUploaded: (id: number) => void }
               )}
             </div>
             <Caveats items={notes} />
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>We need</th><th>Column in your file</th><th>First values</th></tr></thead>
-                <tbody>
-                  {FIELDS.map((f) => (
-                    <tr key={f.name}>
-                      <td>{f.label}<div className="muted small">{f.hint}</div></td>
-                      <td>
-                        <select aria-label={f.label} value={m.columns[f.name] ?? ""}
-                                onChange={(e) => {
-                                  const { [f.name]: _, ...columns } = m.columns;
-                                  if (e.target.value) columns[f.name] = e.target.value;
-                                  update({ ...m, columns });
-                                }}>
-                          <option value="">Not in my file</option>
-                          {preview.columns.map((c) => <option key={c.name}>{c.name}</option>)}
-                        </select>
-                      </td>
-                      <td className="muted">{(samples.get(m.columns[f.name] ?? "") ?? []).map((v) => v.replace(" 00:00:00", "")).join(" · ")}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Table columns={["We need", "Column in your file", "First values"]}>
+              {FIELDS.map((f) => (
+                <tr key={f.name}>
+                  <td>{f.label}<div className="muted small">{f.hint}</div></td>
+                  <td>
+                    <select aria-label={f.label} value={m.columns[f.name] ?? ""}
+                            onChange={(e) => {
+                              const { [f.name]: _, ...columns } = m.columns;
+                              if (e.target.value) columns[f.name] = e.target.value;
+                              update({ ...m, columns });
+                            }}>
+                      <option value="">Not in my file</option>
+                      {preview.columns.map((c) => <option key={c.name}>{c.name}</option>)}
+                    </select>
+                  </td>
+                  <td className="muted">{(samples.get(m.columns[f.name] ?? "") ?? []).map((v) => v.replace(" 00:00:00", "")).join(" · ")}</td>
+                </tr>
+              ))}
+            </Table>
             <PreviewCheck preview={preview} currency={currency} />
           </>
         )}

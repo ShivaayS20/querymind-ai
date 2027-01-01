@@ -5,7 +5,7 @@ import { useApp } from "../components/AppContext";
 import { BridgeChart, ContributionTable } from "../components/Charts";
 import { Caveats, ErrorBox, Loading, NeedsDataset } from "../components/Status";
 import { count, money, monthEnd, noteText, percent, periodText, previousMonth, readable, segmentName } from "../components/format";
-import { Card, Empty, PageHeader, Stat, Stats, Value } from "../components/ui";
+import { Card, Empty, PageHeader, Stat, Stats, Table, Value } from "../components/ui";
 import { errorText, useAsync } from "../components/useAsync";
 
 /** Every month start between two dates, inclusive. */
@@ -42,23 +42,16 @@ function MonthPicker({ label, value, months, complete, onChange }: {
 function FactorTable({ factors, currency }: { factors: RcaFactor[]; currency: string }) {
   if (factors.length === 0) return <p className="muted">None.</p>;
   return (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr><th>#</th><th>Segment</th><th>Dimension</th><th className="num">Change</th><th className="num">Share of change</th></tr>
-        </thead>
-        <tbody>
-          {factors.map((f, i) => (
-            <tr key={`${f.dimension}-${f.segment}`}>
-              <td className="muted">{i + 1}</td><td>{segmentName(f.segment, f.dimension)}</td>
-              <td>{segmentName(f.dimension)}</td>
-              <td className="num">{money(f.delta, currency)}</td>
-              <td className="num"><Value text={percent(f.share)} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table columns={["#", "Segment", "Dimension", "Change", "Share of change"]} num={["Change", "Share of change"]}>
+      {factors.map((f, i) => (
+        <tr key={`${f.dimension}-${f.segment}`}>
+          <td className="muted">{i + 1}</td><td>{segmentName(f.segment, f.dimension)}</td>
+          <td>{segmentName(f.dimension)}</td>
+          <td className="num">{money(f.delta, currency)}</td>
+          <td className="num"><Value text={percent(f.share)} /></td>
+        </tr>
+      ))}
+    </Table>
   );
 }
 
@@ -123,21 +116,16 @@ function RcaView({ r, currency }: { r: RcaResult; currency: string }) {
             <p>{r.history.status === "ok" ? `This change is the ${r.history.label}.` : r.history.reason}</p>
           </Card>
           <Card title="Cancellations and refunds">
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Measure</th><th className="num">Baseline</th><th className="num">Current</th></tr></thead>
-                <tbody>
-                  <tr><td>Cancellation rate</td><td className="num"><Value text={percent(c.rate0)} /></td>
-                      <td className="num"><Value text={percent(c.rate1)} /></td></tr>
-                  <tr><td>Cancelled orders</td><td className="num"><Value text={count(c.cancelled0)} /></td>
-                      <td className="num"><Value text={count(c.cancelled1)} /></td></tr>
-                  {r.refunds.status !== "ok" && (
-                    <tr><td>Refunds</td><td className="num"><Value text="not available" /></td>
-                        <td className="num"><Value text="not available" /></td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <Table columns={["Measure", "Baseline", "Current"]} num={["Baseline", "Current"]}>
+              <tr><td>Cancellation rate</td><td className="num"><Value text={percent(c.rate0)} /></td>
+                  <td className="num"><Value text={percent(c.rate1)} /></td></tr>
+              <tr><td>Cancelled orders</td><td className="num"><Value text={count(c.cancelled0)} /></td>
+                  <td className="num"><Value text={count(c.cancelled1)} /></td></tr>
+              {r.refunds.status !== "ok" && (
+                <tr><td>Refunds</td><td className="num"><Value text="not available" /></td>
+                    <td className="num"><Value text="not available" /></td></tr>
+              )}
+            </Table>
             <p className="table-foot">
               {r.refunds.status === "ok" ? "Refund figures are in the evidence of this run."
                 : noteText(`Refunds are not available: ${(r.refunds.missing ?? ["no refund data"]).join("; ")}`)}

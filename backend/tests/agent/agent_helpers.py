@@ -10,12 +10,24 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from app.metrics.engine import ITEM_REVENUE_CAVEAT
+
 LAST_MONTH = {"current": {"kind": "relative", "unit": "month", "offset": -1}}
 
 
 def intent(kind: str = "metric_lookup", **fields: Any) -> dict[str, Any]:
     return {"intent": kind, "metric_keys": [], "periods": {}, "dimensions": [], "filters": [],
             "clarification": None, **fields}  # fmt: skip
+
+
+# A question about last month's revenue, and a draft answer that passes verification.
+REVENUE = intent(metric_keys=["revenue"], periods=LAST_MONTH)
+GOOD_DRAFT = {
+    "summary": "Item revenue was R$ 185.50 in 2018-02.",
+    "findings": [{"text": "Item revenue in 2018-02 was R$ 185.50.", "evidence_ids": ["E1"],
+                  "kind": "context"}],
+    "caveats": [ITEM_REVENUE_CAVEAT],
+}  # fmt: skip
 
 
 def run_row(conn: Connection, run_id: str) -> dict[str, Any]:

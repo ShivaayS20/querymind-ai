@@ -4,6 +4,7 @@ from app.agent.prompts.classifier import build_messages
 from app.metrics.engine import DatasetInfo
 from tests.agent.agent_helpers import (
     LAST_MONTH,
+    REVENUE,
     evidence_by_label,
     intent,
     intent_calls,
@@ -13,11 +14,9 @@ from tests.agent.agent_helpers import (
 )
 from tests.fixtures.synthetic import SyntheticIds
 
-REVENUE_LAST_MONTH = intent(metric_keys=["revenue"], periods=LAST_MONTH)
-
 
 def test_valid_output_is_parsed_and_answered(ask, synthetic: SyntheticIds, app_conn) -> None:
-    result, llm = ask(synthetic.a, "What was revenue last month?", REVENUE_LAST_MONTH)
+    result, llm = ask(synthetic.a, "What was revenue last month?", REVENUE)
     assert result["status"] == "succeeded" and result["route"] == "metric_lookup"
     revenue = evidence_by_label(result)["Revenue"]
     assert revenue["value"] == 185.5 and revenue["display"] == "R$ 185.50"
@@ -31,7 +30,7 @@ def test_valid_output_is_parsed_and_answered(ask, synthetic: SyntheticIds, app_c
 
 
 def test_invalid_json_is_retried_once(ask, synthetic: SyntheticIds, app_conn) -> None:
-    result, llm = ask(synthetic.a, "Revenue last month?", "this is not json", REVENUE_LAST_MONTH)
+    result, llm = ask(synthetic.a, "Revenue last month?", "this is not json", REVENUE)
     assert result["status"] == "succeeded"
     assert intent_calls(llm) == 2
     # The retry tells the model what was wrong.

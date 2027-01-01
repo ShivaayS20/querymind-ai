@@ -7,20 +7,19 @@ segment value is always bound as :parent, never placed in the SQL text.
 from functools import lru_cache
 from pathlib import Path
 
-import yaml
-
-from app.metrics.registry import REGISTRY_PATH, RegistryError
+from app.metrics.registry import (
+    DIMENSION_EXPR,
+    DIMENSIONS,
+    REGISTRY_PATH,
+    RegistryError,
+    read_registry,
+)
 from app.sqlguard.validator import Rejection, validate
 
-DIMENSIONS = ("category", "region", "state", "customer_type")
 DEFAULT_DIMENSIONS = ("category", "region", "customer_type")
 
 # Order-grain expressions (analytics.order_facts).
-ORDER_GROUP = {
-    "region": "region",
-    "state": "state",
-    "customer_type": "CASE WHEN is_first_order THEN 'new' ELSE 'returning' END",
-}
+ORDER_GROUP = {d: expr for d, expr in DIMENSION_EXPR.items() if d != "category"}
 # Line-grain expressions (the `l` CTE of segments_line).
 LINE_GROUP = {
     "category": "l.category",
@@ -61,11 +60,7 @@ def variants(templates: dict[str, str]) -> list[tuple[str, str]]:
 
 
 def load_rca_templates(path: Path = REGISTRY_PATH) -> dict[str, str]:
-    try:
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
-        raise RegistryError(f"cannot read {path}: {exc}") from exc
-    templates = document.get("rca_templates") or {}
+    templates = read_registry(path).get("rca_templates") or {}
     missing = [n for n in NAMES if n not in templates]
     if missing:
         raise RegistryError(f"missing rca templates: {missing}")

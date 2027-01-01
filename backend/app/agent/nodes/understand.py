@@ -36,7 +36,7 @@ def resolve_periods(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
     try:
         periods, warnings = resolve_all(state["intent"].get("periods"), deps.ds)
     except PeriodError as exc:
-        return {"route": "clarification", "intent": {**state["intent"], "clarification": str(exc)}}
+        return _clarify(state, str(exc))
     return {
         "periods": {k: v.as_dict() if v else None for k, v in periods.items()},
         "warnings": warnings,

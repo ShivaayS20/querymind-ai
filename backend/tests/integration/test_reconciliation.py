@@ -1,21 +1,13 @@
 """Payment reconciliation: every class, the 0.05 / 0.06 boundary and dataset thresholds."""
 
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
-from app.config import get_settings
 from app.ingestion.reconciliation import dataset_flag
 from tests.fixtures import olist_files
-from tests.fixtures.ingest import issue, prepare_dataset, run_pipeline
+from tests.fixtures.ingest import issue, issues, prepare_dataset, run_pipeline
 from tests.fixtures.synthetic import SyntheticIds
-
-
-@pytest.fixture
-def upload_dir(tmp_path: Path, monkeypatch) -> Path:
-    monkeypatch.setattr(get_settings(), "upload_dir", str(tmp_path))
-    return tmp_path
 
 
 @pytest.fixture
@@ -25,8 +17,6 @@ def reconcile_with(upload_dir, synthetic: SyntheticIds, engines):
         mutate(data)
         ds, job = prepare_dataset(upload_dir, synthetic.owner_user_id, data)
         run_pipeline(engines["app"], ds, job)
-        from tests.fixtures.ingest import issues
-
         return {
             r.details["class"]
             + ("" if r.severity != "warning" or r.details["class"] != "no_items" else "_valid"): (

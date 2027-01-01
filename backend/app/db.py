@@ -9,6 +9,7 @@ Engines are created lazily so tests can point them at a throwaway database.
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Any
 
 from sqlalchemy import Connection, Engine, create_engine, text
 
@@ -57,6 +58,31 @@ def checked_dataset_id(dataset_id: object) -> int:
 def bind_dataset(conn: Connection, dataset_id: int) -> None:
     """SET LOCAL app.dataset_id inside the current transaction (fails closed after it ends)."""
     conn.execute(text(f"SET LOCAL app.dataset_id = {checked_dataset_id(dataset_id)}"))
+
+
+def fetch_all(conn: Connection, sql: str, params: dict | None = None) -> list[dict[str, Any]]:
+    return [dict(row) for row in conn.execute(text(sql), params or {}).mappings()]
+
+
+def fetch_one(conn: Connection, sql: str, params: dict | None = None) -> dict[str, Any] | None:
+    row = conn.execute(text(sql), params or {}).mappings().one_or_none()
+    return None if row is None else dict(row)
+
+
+def fetch_page(
+    conn: Connection, columns: str, source: str, order_by: str, params: dict[str, Any]
+) -> dict[str, Any]:
+    """One page of `source` (a table with its conditions); params hold :limit and :offset."""
+    return {
+        "items": fetch_all(
+            conn,
+            f"SELECT {columns} FROM {source} ORDER BY {order_by} LIMIT :limit OFFSET :offset",
+            params,
+        ),
+        "total": conn.execute(text(f"SELECT count(*) FROM {source}"), params).scalar_one(),
+        "limit": params["limit"],
+        "offset": params["offset"],
+    }
 
 
 @contextmanager

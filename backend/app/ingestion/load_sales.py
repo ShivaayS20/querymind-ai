@@ -7,13 +7,13 @@
 Rows are parsed by profile_sales.read_lines, the same code the preview uses.
 """
 
-import json
 from pathlib import Path
 
 from sqlalchemy import Connection, text
 
 from app.config import get_settings
 from app.ingestion.errors import DeterministicIngestionError
+from app.ingestion.issues import record_issue
 from app.ingestion.profile_sales import (
     TEXT_SEGMENTS,
     ImportOptions,
@@ -161,36 +161,20 @@ def copy_lines(conn: Connection, dataset_id: int, path: Path, options: dict) -> 
 
 def _issue(
     conn: Connection, dataset_id: int, check: str, severity: str, rows: int, action: str,
-    column: str | None = None, amount=None, details: dict | None = None,
+    column: str | None = None, **extra,
 ) -> int:  # fmt: skip
+    """Record the issue if it affects any row; returns the issue rows written."""
     if not rows:
         return 0
-    conn.execute(
-        text(
-            "INSERT INTO meta.data_quality_issues (dataset_id, file_id, check_name, severity, "
-            "column_name, affected_rows, amount, action_taken, details) "
-            "VALUES (:ds, (SELECT file_id FROM meta.dataset_files WHERE dataset_id = :ds "
-            "  AND logical_table = :lt), :check, :sev, :col, :n, :amount, :action, "
-            "CAST(:details AS jsonb))"
-        ),
-        {
-            "ds": dataset_id, "lt": LOGICAL_TABLE, "check": check, "sev": severity,
-            "col": column, "n": rows, "amount": amount, "action": action,
-            "details": json.dumps({"table": LOGICAL_TABLE, **(details or {})}),
-        },
-    )  # fmt: skip
+    record_issue(conn, dataset_id, LOGICAL_TABLE, check, severity, rows, action, column, **extra)
     return 1
 
 
-def validate_lines(conn: Connection, dataset_id: int) -> int:
+def validate_lines(conn: Connection, dataset_id: int, import_options: dict) -> int:
     """Check the row limits, then record the quality issues. Returns the issue rows written."""
     ds = {"ds": dataset_id}
     conn.execute(text("DELETE FROM meta.data_quality_issues WHERE dataset_id = :ds"), ds)
-    options = ImportOptions.model_validate(
-        conn.execute(
-            text("SELECT import_options FROM meta.datasets WHERE dataset_id = :ds"), ds
-        ).scalar_one()
-    )
+    options = ImportOptions.model_validate(import_options)
     amount_column = options.columns.get("line_total") or options.columns.get("unit_price")
     problems = dict(
         conn.execute(
@@ -258,7 +242,7 @@ def validate_lines(conn: Connection, dataset_id: int) -> int:
     ).one()
     written += _issue(
         conn, dataset_id, "cancelled_line", "info", grouped.lines, "dropped",
-        options.columns.get("status"), grouped.lines_amount,
+        options.columns.get("status"), amount=grouped.lines_amount,
     )  # fmt: skip
     written += _issue(
         conn, dataset_id, "category_from_product", "info", grouped.filled, "defaulted",

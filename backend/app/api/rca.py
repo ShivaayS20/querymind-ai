@@ -9,11 +9,10 @@ from pydantic import BaseModel, ConfigDict
 from app.api.deps import CurrentUser, ReadyDataset
 from app.api.runs import audited_run
 from app.metrics.engine import DatasetInfo
+from app.metrics.registry import Dimension
 from app.rca.engine import Period, run_rca
 
 router = APIRouter(prefix="/api/datasets/{dataset_id}", tags=["rca"])
-
-Dimension = Literal["category", "region", "state", "customer_type"]
 
 
 class PeriodIn(BaseModel):

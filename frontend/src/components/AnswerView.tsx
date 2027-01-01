@@ -5,7 +5,7 @@ import type { AskResponse, Evidence, QueryRow } from "../api/types";
 import { BridgeChart, type ContributionRow, ContributionTable, TrendChart } from "./Charts";
 import { ms, noteText, rangeText, readable, segmentName, splitSummary } from "./format";
 import { Badge, Caveats } from "./Status";
-import { BarTable, Card, Stat, Stats, Value } from "./ui";
+import { BarTable, Card, Stat, Stats, Table, Value } from "./ui";
 
 function periodLabel(period: Record<string, unknown>): string {
   const parts: string[] = [];
@@ -92,31 +92,24 @@ export function EvidenceTable({ evidence, onShowQuery }: {
   evidence: Evidence[]; onShowQuery: (id: number) => void;
 }) {
   return (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr><th>Id</th><th>Metric</th><th className="num">Value</th><th>Period</th><th>Status</th><th>Query</th></tr>
-        </thead>
-        <tbody>
-          {evidence.map((e) => (
-            <tr key={e.id}>
-              <td className="muted">{e.id}</td>
-              <td>{segmentName(readable(e.label))}</td>
-              <td className="num"><Value text={e.display} /></td>
-              <td>{periodLabel(e.period)}</td>
-              <td>{isMissing(e) ? "No data recorded" : <Badge value={e.status} />}</td>
-              <td>
-                {e.source_query_id === null ? "–" : (
-                  <button type="button" className="link" onClick={() => onShowQuery(e.source_query_id!)}>
-                    #{e.source_query_id}
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table columns={["Id", "Metric", "Value", "Period", "Status", "Query"]} num={["Value"]}>
+      {evidence.map((e) => (
+        <tr key={e.id}>
+          <td className="muted">{e.id}</td>
+          <td>{segmentName(readable(e.label))}</td>
+          <td className="num"><Value text={e.display} /></td>
+          <td>{periodLabel(e.period)}</td>
+          <td>{isMissing(e) ? "No data recorded" : <Badge value={e.status} />}</td>
+          <td>
+            {e.source_query_id === null ? "–" : (
+              <button type="button" className="link" onClick={() => onShowQuery(e.source_query_id!)}>
+                #{e.source_query_id}
+              </button>
+            )}
+          </td>
+        </tr>
+      ))}
+    </Table>
   );
 }
 

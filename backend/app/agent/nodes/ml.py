@@ -5,11 +5,11 @@ anomaly question runs the detector over the resolved period. Forecast values are
 labelled "Forecast …" and carry status "forecast": they are predictions, never actuals.
 """
 
-from datetime import date
 from typing import Any
 
-from app.agent.evidence import EvidenceBuilder
+from app.agent.evidence import EvidenceBuilder, finding
 from app.agent.nodes import Deps, audit_ctx
+from app.agent.periods import period_from
 from app.ml import store
 from app.ml.forecast import ForecastError
 from app.ml.series import SeriesError
@@ -31,14 +31,9 @@ def load_ml_results(state: dict[str, Any], deps: Deps) -> dict[str, Any]:
         if run is None:
             return {"ml": {"kind": "forecast", "status": "not_available", "reason": NO_FORECAST}}
         return {"ml": {"kind": "forecast", "status": "ok", "run": run}}
-    period = state["periods"]["current"]
+    period = period_from(state["periods"]["current"])
     try:
-        found = store.anomalies(
-            deps.ds,
-            audit_ctx(state),
-            date.fromisoformat(str(period["start"])),
-            date.fromisoformat(str(period["end"])),
-        )
+        found = store.anomalies(deps.ds, audit_ctx(state), period.start, period.end)
     except (SeriesError, ForecastError) as exc:
         return {"ml": {"kind": "anomaly", "status": "not_available", "reason": str(exc)}}
     return {"ml": {"kind": "anomaly", "status": "ok", "result": found}}
@@ -128,7 +123,7 @@ def ml_answer(ml: dict[str, Any], evidence: dict[str, dict], caveats: list[str])
 
     if ml["status"] != "ok":
         text = ml["reason"]
-        findings = [{"text": text, "evidence_ids": [ids["missing"]], "kind": "caveat"}]
+        findings = [finding(text, [ids["missing"]], "caveat")]
         return {"summary": text, "findings": findings, "caveats": caveats}
 
     if ml["kind"] == "forecast":
@@ -138,15 +133,15 @@ def ml_answer(ml: dict[str, Any], evidence: dict[str, dict], caveats: list[str])
         when = f"{total['period']['start']} to {total['period']['end']}"
         summary = f"Forecast revenue ({label}) for {when}: {show(ids['total'])} in total."
         findings = [
-            {"text": summary, "evidence_ids": [ids["total"]], "kind": "context"},
-            {"text": f"On the test window ({_iso(run['test_start'])} to "
+            finding(summary, [ids["total"]], "context"),
+            finding(f"On the test window ({_iso(run['test_start'])} to "
                      f"{_iso(run['test_end'])}), the {run['model_name']} model's mean absolute "
                      f"error was {show(ids['mae'])} against {show(ids['baseline_mae'])} for the "
                      f"seasonal-naive baseline ({label}).",
-             "evidence_ids": [ids["mae"], ids["baseline_mae"]], "kind": "context"},
-            {"text": "Daily forecasts, first week: " + "; ".join(
+                    [ids["mae"], ids["baseline_mae"]], "context"),
+            finding("Daily forecasts, first week: " + "; ".join(
                 f"{evidence[i]['period']['start']} {show(i)}" for i in ids["days"][:7]
-            ) + f" ({label}).", "evidence_ids": ids["days"][:7], "kind": "context"},
+            ) + f" ({label}).", ids["days"][:7], "context"),
         ]  # fmt: skip
         return {"summary": summary, "findings": findings, "caveats": caveats}
 
@@ -154,12 +149,12 @@ def ml_answer(ml: dict[str, Any], evidence: dict[str, dict], caveats: list[str])
     when = f"{count['period']['start']} to {count['period']['end']}"
     if not ids["days"]:
         summary = f"No anomalous days in daily revenue from {when}."
-        findings = [{"text": f"Anomalous days from {when}: {show(ids['count'])}.",
-                     "evidence_ids": [ids["count"]], "kind": "context"}]  # fmt: skip
+        text = f"Anomalous days from {when}: {show(ids['count'])}."
+        findings = [finding(text, [ids["count"]], "context")]
         return {"summary": summary, "findings": findings, "caveats": caveats}
     label = evidence[ids["days"][0]["value"]]["measure_used"]
     summary = f"Anomalous days in daily revenue ({label}) from {when}: {show(ids['count'])}."
-    findings = [{"text": summary, "evidence_ids": [ids["count"]], "kind": "context"}]
+    findings = [finding(summary, [ids["count"]], "context")]
     for day in ids["days"][:5]:
         cited = [day["value"], day["median"]]
         text = (
@@ -171,5 +166,5 @@ def ml_answer(ml: dict[str, Any], evidence: dict[str, dict], caveats: list[str])
             text += f" (robust z-score {show(day['z'])})."
         else:
             text += " (every day of the previous four weeks had the same value)."
-        findings.append({"text": text, "evidence_ids": cited, "kind": "context"})
+        findings.append(finding(text, cited, "context"))
     return {"summary": summary, "findings": findings, "caveats": caveats}

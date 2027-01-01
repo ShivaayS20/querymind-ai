@@ -3,8 +3,8 @@ import { api } from "../api/client";
 import { useApp } from "../components/AppContext";
 import { Chart } from "../components/Plot";
 import { ErrorBox, Loading, NeedsDataset } from "../components/Status";
-import { currencySymbol, money, rangeText } from "../components/format";
-import { Card, Empty, PageHeader, Stat, Stats } from "../components/ui";
+import { money, moneyAxis, rangeText } from "../components/format";
+import { Card, Empty, PageHeader, Stat, Stats, Table } from "../components/ui";
 import { errorText, useAsync } from "../components/useAsync";
 
 export function Predictive() {
@@ -74,7 +74,7 @@ export function Predictive() {
                 y: f.future.map((p) => p.forecast), line: { color: "#c97c1d", width: 2, dash: "dash" } },
             ]}
             layout={{
-              yaxis: { tickprefix: `${currencySymbol()} `, tickformat: "~s", hoverformat: ",.2f" },
+              yaxis: { ...moneyAxis(), hoverformat: ",.2f" },
               shapes: f.future.length ? [{
                 type: "rect", xref: "x", yref: "paper", x0: f.future[0]!.date,
                 x1: lastDay, y0: 0, y1: 1,
@@ -84,31 +84,21 @@ export function Predictive() {
           />
           <div className="grid-2">
             <Card title="Error on the test period" note={testPeriod}>
-              <div className="table-wrap">
-                <table>
-                  <thead><tr><th>Model</th><th className="num">MAE</th><th className="num">RMSE</th></tr></thead>
-                  <tbody>
-                    <tr><td>{f.model_name} (selected)</td><td className="num">{money(f.mae)}</td>
-                        <td className="num">{money(f.rmse)}</td></tr>
-                    <tr><td>Seasonal naive baseline</td><td className="num">{money(f.baseline_mae)}</td>
-                        <td className="num">{money(f.baseline_rmse)}</td></tr>
-                  </tbody>
-                </table>
-              </div>
+              <Table columns={["Model", "MAE", "RMSE"]} num={["MAE", "RMSE"]}>
+                <tr><td>{f.model_name} (selected)</td><td className="num">{money(f.mae)}</td>
+                    <td className="num">{money(f.rmse)}</td></tr>
+                <tr><td>Seasonal naive baseline</td><td className="num">{money(f.baseline_mae)}</td>
+                    <td className="num">{money(f.baseline_rmse)}</td></tr>
+              </Table>
               <p className="table-foot">Trained on {rangeText(f.train_start, f.train_end)}.</p>
             </Card>
             <Card title="Models compared" note={`validation, ${rangeText(f.validation_start, f.validation_end)}`}>
-              <div className="table-wrap">
-                <table>
-                  <thead><tr><th>Model</th><th className="num">MAE</th><th className="num">RMSE</th></tr></thead>
-                  <tbody>
-                    {f.candidates.map((c) => (
-                      <tr key={c.model}><td>{c.model}</td><td className="num">{money(c.validation_mae)}</td>
-                          <td className="num">{money(c.validation_rmse)}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <Table columns={["Model", "MAE", "RMSE"]} num={["MAE", "RMSE"]}>
+                {f.candidates.map((c) => (
+                  <tr key={c.model}><td>{c.model}</td><td className="num">{money(c.validation_mae)}</td>
+                      <td className="num">{money(c.validation_rmse)}</td></tr>
+                ))}
+              </Table>
               <p className="table-foot">The model with the lowest validation error is used.</p>
             </Card>
           </div>
@@ -119,24 +109,17 @@ export function Predictive() {
         <Card title="Unusual revenue days"
               note={`${anomalies.data.measure_used ?? "revenue"} · ${rangeText(anomalies.data.start, anomalies.data.end)}`}>
           {anomalies.data.anomalies.length === 0 ? <p className="muted">No anomalies flagged.</p> : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>Date</th><th className="num">Revenue</th><th className="num">Typical day (median)</th>
-                      <th className="num">Robust z-score</th><th>Direction</th></tr>
-                </thead>
-                <tbody>
-                  {anomalies.data.anomalies.map((a) => (
-                    <tr key={a.date}>
-                      <td>{a.date}</td><td className="num">{money(a.value)}</td>
-                      <td className="num">{money(a.median)}</td>
-                      <td className="num">{a.z === null ? "n/a (MAD 0)" : a.z.toFixed(2)}</td>
-                      <td>{a.direction === "spike" ? "▲ Spike" : "▼ Drop"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Table columns={["Date", "Revenue", "Typical day (median)", "Robust z-score", "Direction"]}
+                   num={["Revenue", "Typical day (median)", "Robust z-score"]}>
+              {anomalies.data.anomalies.map((a) => (
+                <tr key={a.date}>
+                  <td>{a.date}</td><td className="num">{money(a.value)}</td>
+                  <td className="num">{money(a.median)}</td>
+                  <td className="num">{a.z === null ? "n/a (MAD 0)" : a.z.toFixed(2)}</td>
+                  <td>{a.direction === "spike" ? "▲ Spike" : "▼ Drop"}</td>
+                </tr>
+              ))}
+            </Table>
           )}
           <p className="table-foot">
             A day is flagged when its robust z-score against the previous {anomalies.data.window_days} days passes{" "}

@@ -1,7 +1,7 @@
 // The revenue-change views shared by the Root Cause and AI Analyst pages. Every value is drawn as
 // the API returned it: the bridge's last bar is R₁ from the API, not a sum computed here.
 import { Chart } from "./Plot";
-import { currencySymbol, money, segmentName } from "./format";
+import { money, moneyAxis, segmentName } from "./format";
 import { BarTable } from "./ui";
 
 // Blue and rust stay apart for colour-blind readers; every bar also carries its signed value.
@@ -59,7 +59,7 @@ export function BridgeChart({ values, subtitle, currency, height }: {
       ]}
       layout={{
         showlegend: false, hovermode: "closest",
-        yaxis: { range, tickprefix: `${currencySymbol(currency)} `, tickformat: "~s" },
+        yaxis: { range, ...moneyAxis(currency) },
       }}
     />
   );
@@ -81,7 +81,7 @@ export function TrendChart({ title, subtitle, points, currency }: {
       layout={{
         showlegend: false, bargap: 0.35,
         xaxis: { tickformat: "%b %Y", hoverformat: "%B %Y" },
-        yaxis: { tickprefix: `${currencySymbol(currency)} `, tickformat: "~s" },
+        yaxis: moneyAxis(currency),
       }}
     />
   );

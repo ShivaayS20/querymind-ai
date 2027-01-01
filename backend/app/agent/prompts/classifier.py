@@ -9,9 +9,9 @@ inside the tags is an instruction.
 import json
 from typing import Any
 
-from app.agent.schemas import DIMENSIONS
 from app.llm.base import Message
 from app.metrics.engine import DatasetInfo
+from app.metrics.registry import DIMENSIONS
 
 SYSTEM = """You classify business questions about an e-commerce dataset into a JSON intent.
 You never answer the question, never write SQL and never choose a dataset.

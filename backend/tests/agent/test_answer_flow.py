@@ -5,22 +5,15 @@ Dataset A, "revenue last month": one evidence item, E1 = Revenue 2018-02, R$ 185
 """
 
 from app.metrics.engine import ITEM_REVENUE_CAVEAT
-from tests.agent.agent_helpers import LAST_MONTH, intent, nodes, run_row
+from tests.agent.agent_helpers import GOOD_DRAFT as GOOD
+from tests.agent.agent_helpers import LAST_MONTH, REVENUE, intent, nodes, run_row
 from tests.fixtures.synthetic import SyntheticIds
 
-REVENUE = intent(metric_keys=["revenue"], periods=LAST_MONTH)
-GOOD = {
-    "summary": "Item revenue was R$ 185.50 in 2018-02.",
-    "findings": [{"text": "Item revenue in 2018-02 was R$ 185.50.", "evidence_ids": ["E1"],
-                  "kind": "context"}],
-    "caveats": [ITEM_REVENUE_CAVEAT],
-}  # fmt: skip
 BAD = {  # 190.00 is not in the evidence
+    **GOOD,
     "summary": "Item revenue was R$ 190.00 in 2018-02.",
-    "findings": [{"text": "Item revenue in 2018-02 was R$ 190.00.", "evidence_ids": ["E1"],
-                  "kind": "context"}],
-    "caveats": [ITEM_REVENUE_CAVEAT],
-}  # fmt: skip
+    "findings": [{**GOOD["findings"][0], "text": "Item revenue in 2018-02 was R$ 190.00."}],
+}
 CAUSAL = {**GOOD, "summary": "Item revenue was R$ 185.50 in 2018-02, due to February."}
 
 TAIL = ["build_evidence", "write_answer", "verify_answer"]
