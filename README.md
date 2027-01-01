@@ -43,14 +43,13 @@ The prompts were improved using these same 40 questions, so the benchmark score 
 ## How it works
 
 ```mermaid
-flowchart LR
-    Q["Your question"] --> U["LLM picks the metric,<br/>period and breakdown"]
-    U --> C["Code checks the data<br/>can answer it"]
-    C --> S["Read-only SQL<br/>runs in PostgreSQL"]
-    S --> M["Code calculates<br/>changes and shares"]
-    M --> W["LLM writes<br/>the explanation"]
-    W --> V{"Code checks<br/>every number"}
-    V -->|match| A["Answer with<br/>evidence and SQL"]
+flowchart TD
+    Q["Your question"] --> U["LLM picks the metric, period and breakdown"]
+    U --> C["Code checks that the data can answer it"]
+    C --> S["Read-only SQL runs in PostgreSQL, and code calculates the changes"]
+    S --> W["LLM writes the explanation"]
+    W --> V["Code checks every number against the results"]
+    V -->|match| A["Answer with evidence and SQL"]
     V -->|mismatch| W
 ```
 
