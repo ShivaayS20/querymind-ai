@@ -562,6 +562,15 @@ Checks, before and after: 630 backend tests pass, Ruff clean, 26 frontend tests 
 
 Size: 31,131 → 30,780 lines in the working folder, all file types (`backend/app` 9,300 → 9,084).
 
+## After Day 10 — New dashboard look (2026-12-29)
+
+- [x] Four KPI cards with icons (revenue highlighted), a filled revenue chart, revenue by region as a ring, softer cards and a clearer blue on every page. The fourth card counts the unusual revenue days the anomaly check already returns.
+- [x] `components/Donut.tsx` is plain SVG: the four largest parts by name, the rest as "Other" with the full table one click away. Every part shows its name, value and share. Negative or empty totals fall back to the table.
+- [x] Fixed: resizing the window could collapse a chart's box to zero height, so the chart covered the card below it.
+- [x] No API, calculation or dependency changed; everything on the page is real data.
+
+Checks: type check and build clean, 29 frontend tests pass (3 new, for the ring's shares). Looked at in the browser with the shop file and Olist, at desktop and phone width.
+
 ## Deviations from spec
 
 - **Role defaults and the `set_config` privilege are set in `backend/db-init/01-init.sh`, not in the Alembic migration** (Day 1 lists them under migrations). `ALTER ROLE … SET` needs CREATEROLE, and changing `set_config`'s ACL needs the function owner (the superuser). `qm_owner` is deliberately neither. Spec §5.1 allows `postgres` for one-time setup. The `set_config` revoke is applied to `template1` before the app database is created, so every database created later (including test databases) inherits it.

@@ -1,5 +1,7 @@
 // The small set of layout pieces every page is built from.
 import { type ReactNode, useEffect, useState } from "react";
+import { NavIcon } from "./NavIcon";
+import { percent } from "./format";
 
 export function PageHeader({ title, description, children }: {
   title: string; description: string; children?: ReactNode;
@@ -50,6 +52,29 @@ export function Stat({ label, value, note, highlight = false }: {
   );
 }
 
+/** A relative change of a figure that is better when higher: arrow, sign and colour. */
+export function Delta({ value }: { value: number }) {
+  return (
+    <span className={`delta ${value === 0 ? "" : value > 0 ? "delta-good" : "delta-bad"}`}>
+      {value === 0 ? "" : value > 0 ? "▲ +" : "▼ "}{percent(value)}
+    </span>
+  );
+}
+
+/** One headline figure as a card; `main` is the highlighted one. Wrap a row of them in `.kpis`. */
+export function KpiCard({ icon, label, value, note, main = false }: {
+  icon: string; label: string; value: string; note: ReactNode; main?: boolean;
+}) {
+  return (
+    <div className={main ? "kpi main" : "kpi"}>
+      <span className="kpi-icon"><NavIcon name={icon} size={20} /></span>
+      <div className="stat-label">{label}</div>
+      <div className="stat-value"><Value text={value} /></div>
+      <div className="stat-note">{note}</div>
+    </div>
+  );
+}
+
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="card empty">
@@ -80,13 +105,13 @@ export interface BarRow {
 }
 
 /** A table with an inline bar per row. Bars show the same number as the `barLabel` column;
- *  with any negative value they diverge from a centre line. */
+ *  with both signs they diverge from a centre line, and decreases are always rust. */
 export function BarTable({ columns, rows, barLabel, limit = 8 }: {
   columns: string[]; rows: BarRow[]; barLabel: string; limit?: number;
 }) {
   const [all, setAll] = useState(false);
   const max = Math.max(...rows.map((r) => Math.abs(r.bar ?? 0)), 0);
-  const diverging = rows.some((r) => (r.bar ?? 0) < 0);
+  const diverging = rows.some((r) => (r.bar ?? 0) < 0) && rows.some((r) => (r.bar ?? 0) > 0);
   const shown = all ? rows : rows.slice(0, limit);
   const bar = (value: number | null) => {
     if (value === null || value === 0 || max === 0) return null;

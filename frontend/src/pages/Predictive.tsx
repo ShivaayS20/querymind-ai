@@ -69,7 +69,7 @@ export function Predictive() {
               { type: "scatter", mode: "lines", name: "Actual", x: f.test.map((p) => p.date),
                 y: f.test.map((p) => p.actual), line: { color: "#172033", width: 2 } },
               { type: "scatter", mode: "lines", name: `Predicted (${f.model_name})`,
-                x: f.test.map((p) => p.date), y: f.test.map((p) => p.predicted), line: { color: "#2f6db5", width: 2 } },
+                x: f.test.map((p) => p.date), y: f.test.map((p) => p.predicted), line: { color: "#3b5bd0", width: 2 } },
               { type: "scatter", mode: "lines", name: "Forecast", x: f.future.map((p) => p.date),
                 y: f.future.map((p) => p.forecast), line: { color: "#c97c1d", width: 2, dash: "dash" } },
             ]}

@@ -5,7 +5,7 @@ import { money, moneyAxis, segmentName } from "./format";
 import { BarTable } from "./ui";
 
 // Blue and rust stay apart for colour-blind readers; every bar also carries its signed value.
-const UP = "#2f6db5";
+const UP = "#3b5bd0";
 const DOWN = "#c0533f";
 const TOTAL = "#5b6779";
 

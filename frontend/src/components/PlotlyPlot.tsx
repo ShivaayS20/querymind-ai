@@ -24,15 +24,15 @@ export default function StyledPlot({ data, layout, height }: PlotProps) {
         paper_bgcolor: "rgba(0,0,0,0)",
         plot_bgcolor: "rgba(0,0,0,0)",
         font: { family: "Segoe UI, system-ui, sans-serif", size: 12, color: "#465065" },
-        colorway: ["#2f6db5"],
+        colorway: ["#3b5bd0"],
         hovermode: "x unified",
-        legend: { orientation: "h", y: -0.18 },
+        legend: { orientation: "h", yref: "container", y: 0, yanchor: "bottom" },
         ...rest,
         xaxis: { ...AXIS, showgrid: false, ...xaxis },
         yaxis: { ...AXIS, ...yaxis },
       }}
       config={{ displaylogo: false, responsive: true, modeBarButtonsToRemove: ["select2d", "lasso2d"] }}
-      style={{ width: "100%" }}
+      style={{ width: "100%", height }} // a fixed height: without it a window resize can collapse the box to 0
       useResizeHandler
     />
   );
